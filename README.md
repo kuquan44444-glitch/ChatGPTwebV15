@@ -17,6 +17,22 @@ hai chế độ hiển thị **Mobile** / **PC**.
   năng của web PC, nhưng khung hiển thị vẫn giữ chiều rộng điện thoại và bố
   cục một cột như mobile. Tính năng nào bị ChatGPT khóa theo chiều rộng màn
   hình thật thì vẫn có thể không hiện ở chế độ này.
+- **Dot căn giữa:** avatar và nhãn Dot được đưa ra giữa khung chat bằng
+  biến đổi riêng hai phần tử đó, không xô lệch cột chat.
+- **Đa tài khoản:** mỗi tài khoản là một trình duyệt riêng (cookie và dữ
+  liệu tách hẳn), chuyển tài khoản không làm tài khoản cũ bị đăng xuất.
+  Trên iOS 17+ đăng nhập của tài khoản phụ được giữ sau khi đóng app.
+- **Chế độ nhẹ:** gập các lượt tin cũ (hiện sẵn 12/20/40 lượt), giảm hiệu
+  ứng mờ, tải ảnh chậm, khôi phục nháp và vị trí cuộn nếu iOS đóng tiến
+  trình web vì thiếu RAM.
+- **Chuyển app:** lưu cuộc chat, nháp và vị trí; quay lại dùng tiếp trang
+  cũ nếu còn sống, không tải lại. iOS không cho app web chạy nền vô hạn,
+  nên khi thiếu RAM hệ thống vẫn có thể đóng app — lúc đó app khôi phục
+  đúng cuộc chat thay vì về trang chủ.
+- **Giao diện:** sáng/tối/theo hệ thống, nền khung chat nhiều màu, cỡ chữ
+  90–120%.
+- **Bộ nhớ đệm:** xem dung lượng và xoá cache cho nhẹ app, không xoá đăng
+  nhập của bất kỳ tài khoản nào.
 - **Đăng nhập:** đăng nhập trực tiếp trên trang, hoặc dán session token
   `__Secure-next-auth.session-token` trong Cài đặt nếu trang đăng nhập bị
   lỗi. Token chỉ lưu trên máy, không gửi cho người khác.

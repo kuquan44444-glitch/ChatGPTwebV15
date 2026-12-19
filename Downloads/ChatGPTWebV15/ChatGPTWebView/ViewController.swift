@@ -5,9 +5,9 @@ import WebKit
 ///
 /// - mobile: a normal iPhone Safari identity with the mobile layout.
 /// - pc: a Mac Safari identity (desktop user agent, macOS platform and
-///   hover/fine-pointer media queries) so desktop-only ChatGPT features are
-///   offered, while the viewport stays phone-width and injected CSS keeps a
-///   single-column layout like the mobile interface.
+///   hover/fine-pointer media queries) so desktop-only ChatGPT features such
+///   as Dot are offered, while the viewport stays phone-width and injected
+///   CSS keeps a single-column layout like the mobile interface.
 enum DisplayMode: String, CaseIterable {
     case mobile
     case pc
@@ -24,7 +24,7 @@ enum DisplayMode: String, CaseIterable {
         case .mobile:
             return "Nhận diện iPhone như Safari trên điện thoại, giao diện mobile gốc của ChatGPT."
         case .pc:
-            return "Giả lập trình duyệt Mac để ChatGPT hiển thị và cho phép các chức năng của web PC, nhưng bố cục vẫn một cột như mobile để dễ thao tác trên điện thoại."
+            return "Giả lập trình duyệt Mac để ChatGPT hiển thị và cho phép các chức năng của web PC như Dot, nhưng bố cục vẫn một cột như mobile để dễ thao tác trên điện thoại."
         }
     }
 
@@ -42,11 +42,96 @@ enum DisplayMode: String, CaseIterable {
     }
 }
 
-final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+enum AppearanceMode: String, CaseIterable {
+    case system
+    case light
+    case dark
+
+    var title: String {
+        switch self {
+        case .system: return "Hệ thống"
+        case .light: return "Sáng"
+        case .dark: return "Tối"
+        }
+    }
+
+    var interfaceStyle: UIUserInterfaceStyle {
+        switch self {
+        case .system: return .unspecified
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+enum ChatTheme: String, CaseIterable {
+    case `default`
+    case mint
+    case sky
+    case rose
+    case sand
+
+    var title: String {
+        switch self {
+        case .default: return "Mặc định"
+        case .mint: return "Xanh bạc hà"
+        case .sky: return "Xanh trời"
+        case .rose: return "Hồng nhạt"
+        case .sand: return "Cát ấm"
+        }
+    }
+
+    /// CSS background applied to the page behind the chat column.
+    var backgroundCSS: String {
+        switch self {
+        case .default: return ""
+        case .mint: return "linear-gradient(180deg,#eefaf3 0%,#dcf3e6 100%)"
+        case .sky: return "linear-gradient(180deg,#eef5ff 0%,#dbeafe 100%)"
+        case .rose: return "linear-gradient(180deg,#fff5f7 0%,#ffe4ea 100%)"
+        case .sand: return "linear-gradient(180deg,#fdf8ec 0%,#f7ead0 100%)"
+        }
+    }
+
+    var swatchColor: UIColor {
+        switch self {
+        case .default: return .systemGray4
+        case .mint: return UIColor(red: 0.62, green: 0.90, blue: 0.74, alpha: 1)
+        case .sky: return UIColor(red: 0.58, green: 0.78, blue: 1.00, alpha: 1)
+        case .rose: return UIColor(red: 1.00, green: 0.72, blue: 0.80, alpha: 1)
+        case .sand: return UIColor(red: 0.95, green: 0.85, blue: 0.62, alpha: 1)
+        }
+    }
+}
+
+/// One signed-in identity. Each account gets its own website data store
+/// (cookies, local storage, cache) so switching accounts never signs the
+/// previous account out, like separate browser profiles.
+struct AccountProfile: Codable, Equatable {
+    var id: String
+    var name: String
+    var isDefault: Bool
+}
+
+final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate,
+    WKScriptMessageHandler {
 
     private enum DefaultsKey {
         static let sessionCookie = "sessionCookie"
         static let displayMode = "displayMode"
+        static let appearanceMode = "appearanceMode"
+        static let chatTheme = "chatTheme"
+        static let lightMode = "lightMode"
+        static let visibleTurns = "visibleTurns"
+        static let keepConnection = "keepConnection"
+        static let fontScale = "fontScale"
+        static let accounts = "accounts"
+        static let currentAccountID = "currentAccountID"
+        static let lastURL = "lastURL"
+        static let lastAccountID = "lastAccountID"
+        static let draftText = "draftText"
+        static let draftURL = "draftURL"
+        static let scrollY = "scrollY"
+        static let scrollURL = "scrollURL"
         static let settingsButtonX = "settingsButtonX"
         static let settingsButtonY = "settingsButtonY"
     }
@@ -55,23 +140,131 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     private let activityIndicator = UIActivityIndicatorView(style: .large)
     private let settingsButton = UIButton(type: .system)
     private var didAutoPresentSettings = false
+    private var didRestoreSavedState = false
     private var panMovedDistance: CGFloat = 0
     private var suppressNextSettingsTap = false
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var backgroundEndWorkItem: DispatchWorkItem?
+    /// Non-persistent stores for extra accounts on iOS below 17, kept alive
+    /// for the app session so switching back does not lose the login.
+    private var fallbackStores: [String: WKWebsiteDataStore] = [:]
+
+    // MARK: - Stored settings
 
     private var displayMode: DisplayMode {
         get {
             let raw = UserDefaults.standard.string(forKey: DefaultsKey.displayMode) ?? ""
-            // Preserve the behaviour this app shipped with (desktop identity,
-            // mobile layout) until the user chooses otherwise in Settings.
             return DisplayMode(rawValue: raw) ?? .pc
         }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: DefaultsKey.displayMode) }
+    }
+
+    private var appearanceMode: AppearanceMode {
+        get {
+            let raw = UserDefaults.standard.string(forKey: DefaultsKey.appearanceMode) ?? ""
+            return AppearanceMode(rawValue: raw) ?? .system
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: DefaultsKey.appearanceMode) }
+    }
+
+    private var chatTheme: ChatTheme {
+        get {
+            let raw = UserDefaults.standard.string(forKey: DefaultsKey.chatTheme) ?? ""
+            return ChatTheme(rawValue: raw) ?? .default
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: DefaultsKey.chatTheme) }
+    }
+
+    private var lightModeEnabled: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: DefaultsKey.lightMode) == nil { return true }
+            return UserDefaults.standard.bool(forKey: DefaultsKey.lightMode)
+        }
+        set { UserDefaults.standard.set(newValue, forKey: DefaultsKey.lightMode) }
+    }
+
+    private var visibleTurns: Int {
+        get {
+            let value = UserDefaults.standard.integer(forKey: DefaultsKey.visibleTurns)
+            return value == 0 ? 20 : value
+        }
+        set { UserDefaults.standard.set(newValue, forKey: DefaultsKey.visibleTurns) }
+    }
+
+    private var keepConnectionEnabled: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: DefaultsKey.keepConnection) == nil {
+                return true
+            }
+            return UserDefaults.standard.bool(forKey: DefaultsKey.keepConnection)
+        }
+        set { UserDefaults.standard.set(newValue, forKey: DefaultsKey.keepConnection) }
+    }
+
+    private var fontScale: Double {
+        get {
+            let value = UserDefaults.standard.double(forKey: DefaultsKey.fontScale)
+            return value == 0 ? 1.0 : value
+        }
+        set { UserDefaults.standard.set(newValue, forKey: DefaultsKey.fontScale) }
+    }
+
+    // MARK: - Accounts
+
+    private var accounts: [AccountProfile] {
+        get {
+            if let data = UserDefaults.standard.data(forKey: DefaultsKey.accounts),
+               let decoded = try? JSONDecoder().decode([AccountProfile].self, from: data),
+               !decoded.isEmpty {
+                return decoded
+            }
+            return [AccountProfile(id: "default", name: "Tài khoản chính", isDefault: true)]
+        }
         set {
-            UserDefaults.standard.set(newValue.rawValue, forKey: DefaultsKey.displayMode)
+            if let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: DefaultsKey.accounts)
+            }
         }
     }
 
+    private var currentAccountID: String {
+        get {
+            UserDefaults.standard.string(forKey: DefaultsKey.currentAccountID) ?? "default"
+        }
+        set { UserDefaults.standard.set(newValue, forKey: DefaultsKey.currentAccountID) }
+    }
+
+    private var currentAccount: AccountProfile {
+        accounts.first(where: { $0.id == currentAccountID }) ?? accounts[0]
+    }
+
+    private var lastURLKey: String {
+        DefaultsKey.lastURL + "." + currentAccountID
+    }
+
+    private func dataStore(for account: AccountProfile) -> WKWebsiteDataStore {
+        if account.isDefault {
+            // The original store, so the existing login is preserved.
+            return .default()
+        }
+        if #available(iOS 17.0, *), let uuid = UUID(uuidString: account.id) {
+            // Persistent per-account profile: cookies and storage survive
+            // app restarts and never mix with the other accounts.
+            return WKWebsiteDataStore(forIdentifier: uuid)
+        }
+        if let existing = fallbackStores[account.id] { return existing }
+        let store = WKWebsiteDataStore.nonPersistent()
+        fallbackStores[account.id] = store
+        return store
+    }
+
     private var sessionCookie: String {
-        UserDefaults.standard.string(forKey: DefaultsKey.sessionCookie) ?? ""
+        let account = currentAccount
+        if account.isDefault {
+            return UserDefaults.standard.string(forKey: DefaultsKey.sessionCookie) ?? ""
+        }
+        return UserDefaults.standard.string(
+            forKey: DefaultsKey.sessionCookie + "." + account.id) ?? ""
     }
 
     // MARK: - Lifecycle
@@ -79,21 +272,21 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+        applyAppearance()
         setUpWebView()
         setUpActivityIndicator()
         setUpSettingsButton()
+        observeAppLifecycle()
         applyDisplayMode(reload: false)
         injectSessionCookie { [weak self] in
-            self?.loadChatGPT()
+            self?.loadInitialPage()
         }
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // The original project referenced a CookieEntryView that was never
-        // committed, so a fresh install had no way to enter a token and the
-        // target did not compile. Settings now carries that entry point.
-        if !didAutoPresentSettings && sessionCookie.isEmpty {
+        if !didAutoPresentSettings && sessionCookie.isEmpty
+            && UserDefaults.standard.string(forKey: DefaultsKey.lastURL) == nil {
             didAutoPresentSettings = true
             presentSettings()
         }
@@ -104,11 +297,110 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         clampSettingsButtonToSafeArea()
     }
 
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        // Shed the in-memory web cache instead of letting iOS kill the web
+        // process; the page, login and scroll position stay untouched.
+        webView?.configuration.websiteDataStore.removeData(
+            ofTypes: [WKWebsiteDataTypeMemoryCache],
+            modifiedSince: .distantPast
+        ) {}
+        evaluatePageSettings()
+    }
+
+    private func observeAppLifecycle() {
+        let center = NotificationCenter.default
+        center.addObserver(
+            self, selector: #selector(appDidEnterBackground),
+            name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(
+            self, selector: #selector(appWillEnterForeground),
+            name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    /// iOS suspends web apps in the background and may kill the web process
+    /// under memory pressure; no setting can keep it running indefinitely.
+    /// What we can do: save URL/draft/scroll, ask iOS for a short grace
+    /// period so a streaming reply can finish, and on return reuse the
+    /// still-alive page without reloading.
+    @objc private func appDidEnterBackground() {
+        savePageState()
+        guard keepConnectionEnabled else { return }
+        endBackgroundTask()
+        backgroundTaskID = UIApplication.shared.beginBackgroundTask(
+            withName: "ChatGPTWebV15KeepConnection"
+        ) { [weak self] in
+            self?.endBackgroundTask()
+        }
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.endBackgroundTask()
+        }
+        backgroundEndWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: workItem)
+    }
+
+    @objc private func appWillEnterForeground() {
+        backgroundEndWorkItem?.cancel()
+        backgroundEndWorkItem = nil
+        endBackgroundTask()
+        guard webView != nil else { return }
+        // Heartbeat: only reload if the web process actually died while
+        // away. A live page is left exactly as it was, no reconnect flash.
+        webView.evaluateJavaScript("document.readyState") { [weak self] result, error in
+            guard let self = self else { return }
+            if error != nil || result == nil {
+                self.didRestoreSavedState = false
+                self.loadInitialPage()
+            }
+        }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTaskID != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTaskID)
+        backgroundTaskID = .invalid
+    }
+
+    private func savePageState() {
+        guard webView != nil else { return }
+        let key = lastURLKey
+        if let url = webView.url?.absoluteString {
+            UserDefaults.standard.set(url, forKey: key)
+            UserDefaults.standard.set(url, forKey: DefaultsKey.lastURL)
+        }
+        webView.evaluateJavaScript(
+            "window.__cgptSnapshotState ? window.__cgptSnapshotState() : null"
+        ) { [weak self] result, _ in
+            guard let self = self else { return }
+            guard let dict = result as? [String: Any] else { return }
+            let defaults = UserDefaults.standard
+            if let url = dict["url"] as? String {
+                defaults.set(url, forKey: key)
+                defaults.set(url, forKey: DefaultsKey.lastURL)
+            }
+            if let draft = dict["draft"] as? String {
+                defaults.set(draft, forKey: DefaultsKey.draftText)
+                defaults.set(dict["url"] as? String, forKey: DefaultsKey.draftURL)
+            }
+            if let scrollY = dict["scrollY"] as? Double {
+                defaults.set(scrollY, forKey: DefaultsKey.scrollY)
+                defaults.set(dict["url"] as? String, forKey: DefaultsKey.scrollURL)
+            }
+        }
+    }
+
     // MARK: - WebView setup
 
     private func setUpWebView() {
+        webView = makeWebView(store: dataStore(for: currentAccount))
+        view.addSubview(webView)
+        pinWebViewToSafeArea()
+        installUserScripts()
+    }
+
+    private func makeWebView(store: WKWebsiteDataStore) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
+        config.websiteDataStore = store
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.suppressesIncrementalRendering = false
@@ -116,26 +408,29 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
         let prefs = WKWebpagePreferences()
         prefs.allowsContentJavaScript = true
-        // Phone-width viewport in both modes. In PC mode the desktop
-        // identity comes from the user agent and the injected script, not
-        // from widening the layout to a desktop page.
         prefs.preferredContentMode = .mobile
         config.defaultWebpagePreferences = prefs
 
-        webView = WKWebView(frame: .zero, configuration: config)
-        webView.translatesAutoresizingMaskIntoConstraints = false
-        webView.navigationDelegate = self
-        webView.uiDelegate = self
-        webView.allowsBackForwardNavigationGestures = true
-        webView.backgroundColor = .systemBackground
-        webView.isOpaque = false
-        webView.scrollView.backgroundColor = .systemBackground
-        view.addSubview(webView)
+        config.userContentController.add(
+            WeakScriptMessageHandler(delegate: self),
+            name: "chatGPTWebV15"
+        )
 
+        let newWebView = WKWebView(frame: .zero, configuration: config)
+        newWebView.translatesAutoresizingMaskIntoConstraints = false
+        newWebView.navigationDelegate = self
+        newWebView.uiDelegate = self
+        newWebView.allowsBackForwardNavigationGestures = true
+        newWebView.backgroundColor = .systemBackground
+        newWebView.scrollView.backgroundColor = .systemBackground
+        newWebView.scrollView.contentInsetAdjustmentBehavior = .never
+        newWebView.scrollView.decelerationRate = .normal
+        return newWebView
+    }
+
+    private func pinWebViewToSafeArea() {
         // Keep the whole page, including ChatGPT's own top menu bar, below
-        // the notch / Dynamic Island and above the home indicator. The old
-        // full-bounds frame put that menu under the notch where it could not
-        // be tapped.
+        // the notch / Dynamic Island and above the home indicator.
         let safeArea = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             webView.topAnchor.constraint(equalTo: safeArea.topAnchor),
@@ -143,8 +438,23 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             webView.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor),
             webView.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor)
         ])
+    }
 
-        installUserScripts()
+    private func recreateWebViewForCurrentAccount(saveState: Bool = true) {
+        if saveState { savePageState() }
+        let oldWebView = webView
+        webView = makeWebView(store: dataStore(for: currentAccount))
+        view.addSubview(webView)
+        pinWebViewToSafeArea()
+        oldWebView?.removeFromSuperview()
+        view.bringSubviewToFront(activityIndicator)
+        view.bringSubviewToFront(settingsButton)
+        activityIndicator.startAnimating()
+        didRestoreSavedState = false
+        applyDisplayMode(reload: false)
+        injectSessionCookie { [weak self] in
+            self?.loadChatGPT()
+        }
     }
 
     private func setUpActivityIndicator() {
@@ -175,11 +485,9 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         settingsButton.layer.shadowOpacity = 0.22
         settingsButton.layer.shadowRadius = 8
         settingsButton.layer.shadowOffset = CGSize(width: 0, height: 3)
-        // Never idle-fade: a faded button drifting under the notch was the
-        // reported "menu is hidden and cannot be tapped" problem.
         settingsButton.alpha = 1
         settingsButton.accessibilityLabel = "Cài đặt"
-        settingsButton.accessibilityHint = "Chọn chế độ Mobile hoặc PC và quản lý đăng nhập"
+        settingsButton.accessibilityHint = "Tài khoản, chế độ Mobile hoặc PC, giao diện và bộ nhớ đệm"
         settingsButton.addTarget(self, action: #selector(settingsButtonTapped), for: .touchUpInside)
         settingsButton.addGestureRecognizer(
             UIPanGestureRecognizer(target: self, action: #selector(settingsButtonPanned(_:)))
@@ -198,8 +506,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                 y: CGFloat(defaults.double(forKey: DefaultsKey.settingsButtonY))
             )
         } else {
-            // Below the safe area by construction; layout clamps it again
-            // once the real insets are known.
             settingsButton.frame.origin = CGPoint(
                 x: view.bounds.width - 60,
                 y: view.safeAreaInsets.top + 12
@@ -269,13 +575,67 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
     private func presentSettings() {
         guard presentedViewController == nil else { return }
-        let settings = SettingsViewController(
+        let state = SettingsState(
             displayMode: displayMode,
+            appearanceMode: appearanceMode,
+            chatTheme: chatTheme,
+            lightModeEnabled: lightModeEnabled,
+            visibleTurns: visibleTurns,
+            keepConnectionEnabled: keepConnectionEnabled,
+            fontScale: fontScale,
+            accounts: accounts,
+            currentAccountID: currentAccountID,
             hasSessionCookie: !sessionCookie.isEmpty,
+            multiAccountPersistent: {
+                if #available(iOS 17.0, *) { return true }
+                return false
+            }()
+        )
+        let callbacks = SettingsCallbacks(
             onDisplayModeChanged: { [weak self] mode in
                 guard let self = self, self.displayMode != mode else { return }
                 self.displayMode = mode
                 self.applyDisplayMode(reload: true)
+            },
+            onAppearanceChanged: { [weak self] mode in
+                guard let self = self else { return }
+                self.appearanceMode = mode
+                self.applyAppearance()
+                self.refreshPageSettings()
+            },
+            onChatThemeChanged: { [weak self] theme in
+                guard let self = self else { return }
+                self.chatTheme = theme
+                self.refreshPageSettings()
+            },
+            onLightModeChanged: { [weak self] enabled, turns in
+                guard let self = self else { return }
+                self.lightModeEnabled = enabled
+                self.visibleTurns = turns
+                self.refreshPageSettings()
+            },
+            onKeepConnectionChanged: { [weak self] enabled in
+                self?.keepConnectionEnabled = enabled
+            },
+            onFontScaleChanged: { [weak self] scale in
+                guard let self = self else { return }
+                self.fontScale = scale
+                self.refreshPageSettings()
+            },
+            onSwitchAccount: { [weak self] accountID in
+                self?.switchAccount(to: accountID)
+            },
+            onAddAccount: { [weak self] name in
+                self?.addAccount(name: name)
+            },
+            onDeleteAccount: { [weak self] accountID in
+                self?.deleteAccount(accountID)
+            },
+            onRequestCacheSize: { [weak self] completion in
+                self?.cacheSizeText(completion: completion)
+            },
+            onClearCache: { [weak self] completion in
+                self?.clearCache(completion: completion)
             },
             onSaveSessionCookie: { [weak self] token in
                 self?.saveSessionCookie(token)
@@ -285,8 +645,12 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             },
             onReload: { [weak self] in
                 self?.webView.reload()
+            },
+            onHome: { [weak self] in
+                self?.loadChatGPT()
             }
         )
+        let settings = SettingsViewController(state: state, callbacks: callbacks)
         let navigation = UINavigationController(rootViewController: settings)
         navigation.modalPresentationStyle = .pageSheet
         if let sheet = navigation.sheetPresentationController {
@@ -296,7 +660,97 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         present(navigation, animated: true)
     }
 
-    // MARK: - Display mode
+    private func applyAppearance() {
+        overrideUserInterfaceStyle = appearanceMode.interfaceStyle
+        view.window?.overrideUserInterfaceStyle = appearanceMode.interfaceStyle
+        view.backgroundColor = .systemBackground
+    }
+
+    // MARK: - Account actions
+
+    private func switchAccount(to accountID: String) {
+        guard accountID != currentAccountID,
+              accounts.contains(where: { $0.id == accountID }) else { return }
+        savePageState()
+        currentAccountID = accountID
+        recreateWebViewForCurrentAccount(saveState: false)
+    }
+
+    private func addAccount(name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let profile = AccountProfile(
+            id: UUID().uuidString,
+            name: trimmed.isEmpty ? "Tài khoản \(accounts.count + 1)" : trimmed,
+            isDefault: false
+        )
+        savePageState()
+        accounts = accounts + [profile]
+        currentAccountID = profile.id
+        recreateWebViewForCurrentAccount(saveState: false)
+    }
+
+    private func deleteAccount(_ accountID: String) {
+        guard accountID != currentAccountID,
+              let profile = accounts.first(where: { $0.id == accountID }),
+              !profile.isDefault else { return }
+        accounts = accounts.filter { $0.id != accountID }
+        UserDefaults.standard.removeObject(
+            forKey: DefaultsKey.sessionCookie + "." + accountID)
+        fallbackStores.removeValue(forKey: accountID)
+        if #available(iOS 17.0, *), let uuid = UUID(uuidString: accountID) {
+            WKWebsiteDataStore.remove(forIdentifier: uuid) {}
+        }
+    }
+
+    // MARK: - Cache
+
+    private func cacheSizeText(completion: @escaping (String) -> Void) {
+        DispatchQueue.global(qos: .utility).async {
+            let fileManager = FileManager.default
+            var total: Int64 = 0
+            let roots: [URL] = [
+                fileManager.urls(for: .libraryDirectory, in: .userDomainMask).first?
+                    .appendingPathComponent("WebKit"),
+                fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ].compactMap { $0 }
+            for root in roots {
+                guard let enumerator = fileManager.enumerator(
+                    at: root,
+                    includingPropertiesForKeys: [.fileSizeKey],
+                    options: [.skipsHiddenFiles]
+                ) else { continue }
+                for case let fileURL as URL in enumerator {
+                    let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+                    total += Int64(size)
+                }
+            }
+            let formatter = ByteCountFormatter()
+            formatter.allowedUnits = [.useMB, .useKB]
+            formatter.countStyle = .file
+            let text = formatter.string(fromByteCount: total)
+            DispatchQueue.main.async { completion(text) }
+        }
+    }
+
+    /// Clears cached files only. Cookies and local storage stay, so every
+    /// account remains signed in.
+    private func clearCache(completion: @escaping (String) -> Void) {
+        let types: Set<String> = [
+            WKWebsiteDataTypeDiskCache,
+            WKWebsiteDataTypeMemoryCache,
+            WKWebsiteDataTypeOfflineWebApplicationCache,
+            WKWebsiteDataTypeServiceWorkerRegistrations
+        ]
+        webView.configuration.websiteDataStore.removeData(
+            ofTypes: types,
+            modifiedSince: .distantPast
+        ) { [weak self] in
+            self?.webView.reload()
+            self?.cacheSizeText(completion: completion)
+        }
+    }
+
+    // MARK: - Display mode and page settings
 
     private func applyDisplayMode(reload: Bool) {
         guard isViewLoaded, webView != nil else { return }
@@ -311,6 +765,37 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                 loadChatGPT()
             }
         }
+    }
+
+    private func pageSettingsJSON() -> String {
+        let dict: [String: Any] = [
+            "mode": displayMode.rawValue,
+            "appearance": appearanceMode.rawValue,
+            "themeBackground": chatTheme.backgroundCSS,
+            "light": lightModeEnabled,
+            "visibleTurns": visibleTurns,
+            "fontScale": fontScale
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: dict),
+              let json = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return json
+    }
+
+    private func evaluatePageSettings() {
+        guard webView != nil else { return }
+        webView.evaluateJavaScript(
+            "window.__cgptApplySettings && window.__cgptApplySettings(\(pageSettingsJSON()));",
+            completionHandler: nil
+        )
+    }
+
+    /// Reinstall scripts for the next page load and apply to the live page
+    /// immediately, without a reload.
+    private func refreshPageSettings() {
+        installUserScripts()
+        evaluatePageSettings()
     }
 
     private func installUserScripts() {
@@ -382,8 +867,8 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             });
           } catch (e) {}
 
-          // Report a mouse-like pointer so desktop controls that are gated
-          // on hover / fine pointer are offered. Width queries are left
+          // Report a mouse-like pointer so desktop controls gated on
+          // hover / fine pointer are offered. Width queries are left
           // alone on purpose: the layout must stay phone-width.
           try {
             var originalMatchMedia = window.matchMedia.bind(window);
@@ -421,16 +906,40 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     private func documentEndScript() -> String {
         return """
         (function () {
-          var MODE = '\(displayMode.rawValue)';
+          if (window.__cgptInstalled) {
+            if (window.__cgptApplySettings) {
+              window.__cgptApplySettings(\(pageSettingsJSON()));
+            }
+            return;
+          }
+          window.__cgptInstalled = true;
+          var settings = \(pageSettingsJSON());
+          var extraShown = 0;
+          var applying = false;
+          var cachedDotPill = null;
+          var cachedDotAvatar = null;
+          var cachedScrollContainer = null;
+          var lastDotSearch = 0;
+
+          function post(payload) {
+            try {
+              if (window.webkit && window.webkit.messageHandlers &&
+                  window.webkit.messageHandlers.chatGPTWebV15) {
+                window.webkit.messageHandlers.chatGPTWebV15.postMessage(payload);
+              }
+            } catch (e) {}
+          }
 
           function fixViewport() {
+            if (!document.head) { return; }
             var meta = document.querySelector('meta[name="viewport"]');
             if (!meta) {
               meta = document.createElement('meta');
               meta.name = 'viewport';
               document.head.appendChild(meta);
             }
-            meta.content = 'width=device-width, initial-scale=1.0, viewport-fit=cover';
+            var content = 'width=device-width, initial-scale=1.0, viewport-fit=cover';
+            if (meta.content !== content) { meta.content = content; }
           }
 
           function applyLayout() {
@@ -442,57 +951,388 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
               style.id = 'chatgptwebv15-layout';
               document.head.appendChild(style);
             }
+            // Deliberately narrow rules. An earlier broad
+            // [class*="max-w-"] override broke centred desktop headers
+            // (the Dot avatar drifted to the left edge), so width caps
+            // are left to ChatGPT itself.
             var css = ''
               + 'html,body{width:100%!important;max-width:100vw!important;overflow-x:hidden!important;}'
-              + 'main{width:100%!important;max-width:100%!important;min-width:0!important;'
-              + 'margin-left:0!important;margin-right:0!important;}'
-              + 'form{max-width:100%!important;}'
+              + 'main{min-width:0!important;}'
               + '[role="dialog"]{max-width:calc(100vw - 16px)!important;}'
               + 'pre,table{display:block;max-width:100%;overflow-x:auto;}'
-              + 'img,video{max-width:100%;}';
-            if (MODE === 'pc') {
-              // Desktop features, mobile shape: one column, composer and
-              // panels constrained to the phone width, wide content such
-              // as code and tables scrolls sideways instead of widening
-              // the whole page.
+              + 'img,video{max-width:100%;}'
+              + '#cgpt-show-older{display:block;margin:16px auto;padding:9px 18px;'
+              + 'border-radius:999px;border:1px solid rgba(128,128,128,.45);'
+              + 'background:rgba(128,128,128,.14);color:inherit;'
+              + 'font:500 14px -apple-system,system-ui,sans-serif;'
+              + '-webkit-appearance:none;appearance:none;}';
+            if (settings.themeBackground) {
+              css += 'body,main{background:' + settings.themeBackground + '!important;}';
+            }
+            if (settings.light) {
+              // Backdrop blur is the most expensive paint effect on a
+              // 4 GB phone; flatten it and let off-screen turns skip
+              // rendering entirely.
               css += ''
-                + 'body>div{width:100%!important;max-width:100vw!important;}'
-                + 'header{max-width:100vw!important;}'
-                + 'textarea{max-width:100%!important;}'
-                + '[class*="max-w-"]{max-width:100%!important;}';
+                + '[class*="backdrop-blur"],[style*="backdrop-filter"]{'
+                + 'backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}'
+                + 'article,[data-testid^="conversation-turn"]{'
+                + 'content-visibility:auto;contain-intrinsic-size:auto 240px;}'
+                + 'pre,table{content-visibility:auto;contain-intrinsic-size:auto 160px;}';
             }
             if (style.textContent !== css) { style.textContent = css; }
+            var fontSize = (16 * (settings.fontScale || 1)).toFixed(1) + 'px';
+            if (document.documentElement.style.fontSize !== fontSize) {
+              document.documentElement.style.fontSize = fontSize;
+            }
+          }
+
+          function applyAppearance() {
+            var dark = false;
+            if (settings.appearance === 'dark') { dark = true; }
+            else if (settings.appearance === 'light') { dark = false; }
+            else {
+              try {
+                dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+              } catch (e) {}
+            }
+            document.documentElement.classList.toggle('dark', dark);
+            document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+            try {
+              if (settings.appearance === 'system') {
+                localStorage.removeItem('theme');
+              } else {
+                localStorage.setItem('theme', dark ? 'dark' : 'light');
+              }
+            } catch (e) {}
+          }
+
+          // --- Dot header centring -------------------------------------
+          // In PC mode the Dot header is laid out for a wide desktop
+          // column, so on a phone the avatar and the "Dot" pill sit at
+          // the left edge. Move only those two elements to the centre
+          // with a transform; the chat column itself is untouched, so
+          // nothing else shifts or breaks.
+          function findDotPill() {
+            if (cachedDotPill && cachedDotPill.isConnected) { return cachedDotPill; }
+            cachedDotPill = null;
+            cachedDotAvatar = null;
+            var now = Date.now();
+            if (now - lastDotSearch < 2000) { return null; }
+            lastDotSearch = now;
+            var candidates = document.querySelectorAll(
+              'button, a, [role="button"]');
+            var best = null;
+            var bestArea = Infinity;
+            Array.prototype.forEach.call(candidates, function (el) {
+              var text = (el.textContent || '').trim();
+              if (!/^Dot\\s*[\\u203a>]?$/.test(text)) { return; }
+              var rect = el.getBoundingClientRect();
+              if (rect.top > 220 || rect.width < 30 || rect.width > 200 ||
+                  rect.height < 18 || rect.height > 64) { return; }
+              var area = rect.width * rect.height;
+              if (area < bestArea) { bestArea = area; best = el; }
+            });
+            cachedDotPill = best;
+            return best;
+          }
+
+          function findDotAvatar(pill) {
+            if (cachedDotAvatar && cachedDotAvatar.isConnected) {
+              return cachedDotAvatar;
+            }
+            cachedDotAvatar = null;
+            var pillRect = pill.getBoundingClientRect();
+            var pillCenterX = pillRect.left + pillRect.width / 2;
+            var candidates = document.querySelectorAll('img, svg, canvas, video');
+            var best = null;
+            var bestScore = Infinity;
+            Array.prototype.forEach.call(candidates, function (el) {
+              if (pill.contains(el)) { return; }
+              var rect = el.getBoundingClientRect();
+              if (rect.width < 20 || rect.width > 160 ||
+                  rect.height < 20 || rect.height > 160) { return; }
+              if (rect.bottom > pillRect.top + 24 || rect.top > 220) { return; }
+              var centerX = rect.left + rect.width / 2;
+              var score = Math.abs(centerX - pillCenterX) +
+                Math.abs(pillRect.top - rect.bottom);
+              if (score < bestScore) { bestScore = score; best = el; }
+            });
+            cachedDotAvatar = best;
+            return best;
+          }
+
+          function centerDot() {
+            var pill = findDotPill();
+            if (!pill) { return; }
+            var rect = pill.getBoundingClientRect();
+            var centerX = rect.left + rect.width / 2;
+            var delta = window.innerWidth / 2 - centerX;
+            if (Math.abs(delta) < 4) { return; }
+            var avatar = findDotAvatar(pill);
+            [pill, avatar].forEach(function (el) {
+              if (!el) { return; }
+              var previous = parseFloat(el.dataset.cgptCenterDelta || '0');
+              var total = previous + delta;
+              el.style.transform = 'translateX(' + total.toFixed(1) + 'px)';
+              el.style.transition = 'transform .25s ease';
+              el.style.position = 'relative';
+              el.style.zIndex = '6';
+              el.dataset.cgptCenterDelta = String(total);
+              var parent = el.parentElement;
+              var depth = 0;
+              while (parent && depth < 3) {
+                if (window.getComputedStyle(parent).overflowX === 'hidden') {
+                  parent.style.overflowX = 'visible';
+                }
+                parent = parent.parentElement;
+                depth += 1;
+              }
+            });
+          }
+
+          // --- Light mode: collapse older turns ------------------------
+          function findTurns() {
+            var turns = Array.prototype.slice.call(
+              document.querySelectorAll('[data-testid^="conversation-turn"]'));
+            if (turns.length < 2) {
+              turns = Array.prototype.slice.call(
+                document.querySelectorAll('main article'));
+            }
+            var turnSet = new Set(turns);
+            return turns.filter(function (el) {
+              var parent = el.parentElement;
+              while (parent) {
+                if (turnSet.has(parent)) { return false; }
+                parent = parent.parentElement;
+              }
+              return true;
+            });
+          }
+
+          function scrollContainer() {
+            if (cachedScrollContainer && cachedScrollContainer.isConnected &&
+                cachedScrollContainer.scrollHeight >
+                  cachedScrollContainer.clientHeight) {
+              return cachedScrollContainer;
+            }
+            var candidates = document.querySelectorAll('main, main div');
+            var best = null;
+            var bestRoom = 0;
+            Array.prototype.forEach.call(candidates, function (el) {
+              var room = el.scrollHeight - el.clientHeight;
+              if (room > bestRoom && el.clientHeight > 200) {
+                var overflow = window.getComputedStyle(el).overflowY;
+                if (overflow === 'auto' || overflow === 'scroll') {
+                  best = el;
+                  bestRoom = room;
+                }
+              }
+            });
+            cachedScrollContainer = best;
+            return best;
+          }
+
+          function applyLightMode() {
+            var turns = findTurns();
+            var button = document.getElementById('cgpt-show-older');
+            if (!settings.light) {
+              turns.forEach(function (el) {
+                if (el.dataset.cgptHidden === '1') {
+                  el.style.display = '';
+                  delete el.dataset.cgptHidden;
+                }
+              });
+              if (button && button.parentNode) {
+                button.parentNode.removeChild(button);
+              }
+              return;
+            }
+            var images = document.querySelectorAll('main img:not([data-cgpt-lazy])');
+            Array.prototype.forEach.call(images, function (img) {
+              img.dataset.cgptLazy = '1';
+              if (!img.complete) { img.loading = 'lazy'; }
+              img.decoding = 'async';
+            });
+            var keep = (settings.visibleTurns || 20) + extraShown;
+            var hiddenCount = Math.max(0, turns.length - keep);
+            turns.forEach(function (el, index) {
+              var shouldHide = index < hiddenCount;
+              if (shouldHide && el.dataset.cgptHidden !== '1') {
+                el.style.display = 'none';
+                el.dataset.cgptHidden = '1';
+              } else if (!shouldHide && el.dataset.cgptHidden === '1') {
+                el.style.display = '';
+                delete el.dataset.cgptHidden;
+              }
+            });
+            if (hiddenCount > 0 && turns[hiddenCount] &&
+                turns[hiddenCount].parentNode) {
+              var label = 'Hiện thêm tin cũ (' + hiddenCount + ' lượt đang gập)';
+              if (button && button.parentNode === turns[hiddenCount].parentNode &&
+                  button.nextSibling === turns[hiddenCount]) {
+                button.dataset.hiddenCount = String(hiddenCount);
+                if (button.textContent !== label) { button.textContent = label; }
+              } else {
+                if (button && button.parentNode) {
+                  button.parentNode.removeChild(button);
+                }
+                button = document.createElement('button');
+                button.id = 'cgpt-show-older';
+                button.type = 'button';
+                button.textContent = label;
+                button.dataset.hiddenCount = String(hiddenCount);
+                button.addEventListener('click', function () {
+                  var beforeTop = button.getBoundingClientRect().top;
+                  var wasHidden = parseInt(button.dataset.hiddenCount, 10) || 0;
+                  extraShown += 10;
+                  applyLightMode();
+                  var firstVisible = findTurns()[Math.max(0, wasHidden - 10)];
+                  if (firstVisible) {
+                    var delta = firstVisible.getBoundingClientRect().top - beforeTop;
+                    var container = scrollContainer();
+                    if (container) { container.scrollTop += delta; }
+                    else { window.scrollBy(0, delta); }
+                  }
+                });
+                turns[hiddenCount].parentNode.insertBefore(
+                  button, turns[hiddenCount]);
+              }
+            } else if (button && button.parentNode) {
+              button.parentNode.removeChild(button);
+            }
           }
 
           function bindVoiceButton() {
             try {
               var voiceBtn = document.querySelector('[aria-label="Hold to speak"]');
               var micBtn = document.querySelector('[aria-label="Start voice input"]');
-              if (voiceBtn && micBtn && !voiceBtn.dataset.chatgptwebv15VoiceBound) {
-                voiceBtn.dataset.chatgptwebv15VoiceBound = '1';
+              if (voiceBtn && micBtn && !voiceBtn.dataset.cgptVoiceBound) {
+                voiceBtn.dataset.cgptVoiceBound = '1';
                 voiceBtn.addEventListener('mousedown', function () { micBtn.click(); });
-                voiceBtn.addEventListener('touchstart', function () { micBtn.click(); }, { passive: true });
+                voiceBtn.addEventListener('touchstart', function () { micBtn.click(); },
+                  { passive: true });
               }
             } catch (e) {}
           }
 
-          applyLayout();
-          bindVoiceButton();
-          var observer = new MutationObserver(function () {
-            applyLayout();
-            bindVoiceButton();
-          });
-          if (document.documentElement) {
-            observer.observe(document.documentElement, { childList: true, subtree: true });
+          function applyAll() {
+            if (applying || !document.body) { return; }
+            applying = true;
+            try {
+              applyLayout();
+              applyAppearance();
+              centerDot();
+              applyLightMode();
+              bindVoiceButton();
+            } finally {
+              applying = false;
+            }
           }
+
+          window.__cgptApplySettings = function (next) {
+            if (next) {
+              var keepChanged = next.visibleTurns !== settings.visibleTurns ||
+                next.light !== settings.light;
+              settings = next;
+              if (keepChanged) { extraShown = 0; }
+            }
+            applyAll();
+          };
+
+          function composerElement() {
+            return document.querySelector('textarea') ||
+              document.querySelector('[contenteditable="true"]');
+          }
+
+          function composerText() {
+            var composer = composerElement();
+            if (!composer) { return ''; }
+            return composer.tagName === 'TEXTAREA'
+              ? composer.value : (composer.innerText || '');
+          }
+
+          window.__cgptSnapshotState = function () {
+            var container = scrollContainer();
+            return {
+              url: location.href,
+              draft: composerText(),
+              scrollY: container ? container.scrollTop : window.scrollY
+            };
+          };
+
+          window.__cgptRestoreState = function (draft, scrollY) {
+            if (draft) {
+              var composer = composerElement();
+              if (composer && !composerText().trim()) {
+                if (composer.tagName === 'TEXTAREA') {
+                  var setter = Object.getOwnPropertyDescriptor(
+                    window.HTMLTextAreaElement.prototype, 'value').set;
+                  setter.call(composer, draft);
+                } else {
+                  composer.textContent = draft;
+                }
+                composer.dispatchEvent(new Event('input', { bubbles: true }));
+              }
+            }
+            if (scrollY) {
+              var container = scrollContainer();
+              if (container) { container.scrollTop = scrollY; }
+              else { window.scrollTo(0, scrollY); }
+            }
+            return true;
+          };
+
+          var draftTimer = null;
+          document.addEventListener('input', function (event) {
+            var target = event.target;
+            if (!target) { return; }
+            var isComposer = target.tagName === 'TEXTAREA' ||
+              target.getAttribute('contenteditable') === 'true';
+            if (!isComposer) { return; }
+            if (draftTimer) { clearTimeout(draftTimer); }
+            draftTimer = setTimeout(function () {
+              post({ type: 'draft', text: composerText(), url: location.href });
+            }, 500);
+          }, true);
+
+          var scrollTimer = null;
+          document.addEventListener('scroll', function () {
+            if (scrollTimer) { return; }
+            scrollTimer = setTimeout(function () {
+              scrollTimer = null;
+              var container = scrollContainer();
+              post({
+                type: 'scroll',
+                y: container ? container.scrollTop : window.scrollY,
+                url: location.href
+              });
+            }, 1000);
+          }, { passive: true, capture: true });
+
+          var applyTimer = null;
+          function scheduleApply() {
+            if (applyTimer) { return; }
+            applyTimer = setTimeout(function () {
+              applyTimer = null;
+              applyAll();
+            }, 350);
+          }
+
+          window.addEventListener('resize', scheduleApply);
+          if (document.body) {
+            var observer = new MutationObserver(function () {
+              if (!applying) { scheduleApply(); }
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+          }
+          applyAll();
         })();
         """
     }
 
     // MARK: - Session cookie
 
-    /// Accepts a bare token value, `name=value`, or a pasted cookie header
-    /// that may contain the chunked `.0` / `.1` session cookies.
     private func parsedSessionCookies(from rawValue: String) -> [(name: String, value: String)] {
         let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
@@ -547,14 +1387,22 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     private func saveSessionCookie(_ token: String) {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        UserDefaults.standard.set(trimmed, forKey: DefaultsKey.sessionCookie)
+        let account = currentAccount
+        let key = account.isDefault
+            ? DefaultsKey.sessionCookie
+            : DefaultsKey.sessionCookie + "." + account.id
+        UserDefaults.standard.set(trimmed, forKey: key)
         injectSessionCookie { [weak self] in
             self?.loadChatGPT()
         }
     }
 
     private func clearSessionCookie() {
-        UserDefaults.standard.removeObject(forKey: DefaultsKey.sessionCookie)
+        let account = currentAccount
+        let key = account.isDefault
+            ? DefaultsKey.sessionCookie
+            : DefaultsKey.sessionCookie + "." + account.id
+        UserDefaults.standard.removeObject(forKey: key)
         let cookieStore = webView.configuration.websiteDataStore.httpCookieStore
         cookieStore.getAllCookies { [weak self] cookies in
             let group = DispatchGroup()
@@ -571,14 +1419,75 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         }
     }
 
+    // MARK: - Loading
+
+    private func loadInitialPage() {
+        let defaults = UserDefaults.standard
+        if let last = defaults.string(forKey: lastURLKey)
+            ?? (currentAccount.isDefault
+                ? defaults.string(forKey: DefaultsKey.lastURL) : nil),
+           let url = URL(string: last),
+           isChatGPTRelatedHost(url.host) {
+            webView.load(URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad))
+            return
+        }
+        loadChatGPT()
+    }
+
     private func loadChatGPT() {
         guard let url = URL(string: "https://chatgpt.com/") else { return }
-        let request = URLRequest(
-            url: url,
-            cachePolicy: .reloadRevalidatingCacheData,
-            timeoutInterval: 30
+        webView.load(URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad))
+    }
+
+    private func restoreSavedStateIfNeeded() {
+        guard !didRestoreSavedState, let currentURL = webView.url?.absoluteString else {
+            return
+        }
+        didRestoreSavedState = true
+        let defaults = UserDefaults.standard
+        var draft = ""
+        var scrollY = 0.0
+        if defaults.string(forKey: DefaultsKey.draftURL) == currentURL {
+            draft = defaults.string(forKey: DefaultsKey.draftText) ?? ""
+        }
+        if defaults.string(forKey: DefaultsKey.scrollURL) == currentURL {
+            scrollY = defaults.double(forKey: DefaultsKey.scrollY)
+        }
+        guard !draft.isEmpty || scrollY > 0 else { return }
+        let draftJSON = (try? JSONSerialization.data(withJSONObject: [draft]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
+        // draftJSON is a one-element array; unwrap it in JS.
+        webView.evaluateJavaScript(
+            "window.__cgptRestoreState && window.__cgptRestoreState(\(draftJSON)[0], \(scrollY));",
+            completionHandler: nil
         )
-        webView.load(request)
+    }
+
+    // MARK: - WKScriptMessageHandler
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        guard let dict = message.body as? [String: Any],
+              let type = dict["type"] as? String else { return }
+        let defaults = UserDefaults.standard
+        switch type {
+        case "draft":
+            defaults.set(dict["text"] as? String ?? "", forKey: DefaultsKey.draftText)
+            defaults.set(dict["url"] as? String, forKey: DefaultsKey.draftURL)
+        case "scroll":
+            if let y = dict["y"] as? Double {
+                defaults.set(y, forKey: DefaultsKey.scrollY)
+            }
+            defaults.set(dict["url"] as? String, forKey: DefaultsKey.scrollURL)
+            if let url = dict["url"] as? String {
+                defaults.set(url, forKey: lastURLKey)
+                defaults.set(url, forKey: DefaultsKey.lastURL)
+            }
+        default:
+            break
+        }
     }
 
     // MARK: - WKNavigationDelegate
@@ -621,6 +1530,11 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         activityIndicator.stopAnimating()
         view.bringSubviewToFront(settingsButton)
+        if let url = webView.url?.absoluteString {
+            UserDefaults.standard.set(url, forKey: lastURLKey)
+            UserDefaults.standard.set(url, forKey: DefaultsKey.lastURL)
+        }
+        restoreSavedStateIfNeeded()
     }
 
     func webView(
@@ -640,7 +1554,11 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        webView.reload()
+        // iOS killed the web process under memory pressure. Reload the
+        // saved conversation and restore draft/scroll instead of dropping
+        // the user on the home page.
+        didRestoreSavedState = false
+        loadInitialPage()
     }
 
     // MARK: - WKUIDelegate
@@ -679,5 +1597,23 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         decisionHandler: @escaping (WKPermissionDecision) -> Void
     ) {
         decisionHandler(.grant)
+    }
+}
+
+/// WKUserContentController retains its message handlers; this wrapper keeps
+/// the view controller from being retained by its own web view.
+final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    private weak var delegate: WKScriptMessageHandler?
+
+    init(delegate: WKScriptMessageHandler) {
+        self.delegate = delegate
+        super.init()
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        delegate?.userContentController(userContentController, didReceive: message)
     }
 }

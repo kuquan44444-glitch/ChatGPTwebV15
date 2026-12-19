@@ -64,6 +64,20 @@ check("settingsButton.alpha = 1" in view_controller,
 check("CookieEntryView(" not in app_delegate + view_controller + settings,
       "no call to the missing CookieEntryView")
 check("DisplayMode.allCases" in settings, "settings exposes both display modes")
+check("centerDot" in view_controller, "Dot avatar/pill centring is installed")
+check('max-w-"]{max-width' not in view_controller,
+      "no broad max-width override that shifts the Dot header")
+check("WKWebsiteDataStore(forIdentifier:" in view_controller,
+      "extra accounts get isolated persistent data stores")
+check("beginBackgroundTask" in view_controller,
+      "background grace period is requested")
+check("WKWebsiteDataTypeDiskCache" in view_controller
+      and "WKWebsiteDataTypeCookies" not in view_controller,
+      "cache clear keeps cookies/login")
+check("AppearanceMode.allCases" in settings and "ChatTheme.allCases" in settings,
+      "settings exposes appearance and chat themes")
+check("cgpt-show-older" in view_controller,
+      "light mode can reveal collapsed older turns")
 check("ChatGPTWebView" in project and "PBXFileSystemSynchronizedRootGroup" in project,
       "app sources are a synchronized group in the Xcode project")
 check("ChatGPTWebV15 - iOS IPA unsigned (ESign)" in codemagic,
@@ -98,7 +112,7 @@ except Exception as error:  # noqa: BLE001 - report and fail the build
 
 with open(APP_DIR / "Info.plist", "rb") as handle:
     info = plistlib.load(handle)
-check(info.get("CFBundleShortVersionString") == "1.1", "Info.plist version is 1.1")
+check(info.get("CFBundleShortVersionString") == "1.2", "Info.plist version is 1.2")
 check("UILaunchStoryboardName" not in info,
       "Info.plist does not reference a missing launch storyboard")
 check("UILaunchScreen" in info, "Info.plist declares a generated launch screen")

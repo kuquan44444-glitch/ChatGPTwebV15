@@ -1105,11 +1105,16 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             var now = Date.now();
             if (now - lastDotSearch < 500) { return null; }
             lastDotSearch = now;
+            // The Dot label may be a plain leaf span/div inside a wider
+            // button that also carries the conversation title, so search
+            // leaf elements too, not only buttons.
             var candidates = document.querySelectorAll(
-              'button, a, [role="button"]');
+              'button, a, [role="button"], div, span');
             var best = null;
             var bestArea = Infinity;
             Array.prototype.forEach.call(candidates, function (el) {
+              if (el.childElementCount > 0 &&
+                  el.tagName !== 'BUTTON' && el.tagName !== 'A') { return; }
               var text = (el.textContent || '').trim();
               if (!/^Dot\\s*[\\u203a>]?$/.test(text)) { return; }
               var rect = el.getBoundingClientRect();
@@ -1132,7 +1137,8 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             cachedDotAvatar = null;
             var pillRect = pill.getBoundingClientRect();
             var pillCenterX = pillRect.left + pillRect.width / 2;
-            var candidates = document.querySelectorAll('img, svg, canvas, video');
+            var candidates = document.querySelectorAll(
+              'img, svg, canvas, video, [class*="avatar" i], [aria-label*="Dot" i]');
             var best = null;
             var bestScore = Infinity;
             Array.prototype.forEach.call(candidates, function (el) {

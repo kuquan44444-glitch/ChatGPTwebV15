@@ -1834,6 +1834,55 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             return true;
           };
 
+          // Bottom pin: stay locked to the latest message while
+          // Dot replies and after any reload/re-entry, unless the
+          // user deliberately scrolls up to read history.
+          var pinnedBottom = true;
+          try {
+            pinnedBottom = localStorage.getItem('cgptPinnedBottom') !== '0';
+          } catch (e) {}
+          function atBottom() {
+            var c = scrollContainer();
+            if (!c) { return true; }
+            return c.scrollHeight - c.scrollTop - c.clientHeight < 160;
+          }
+          function goBottom() {
+            var c = scrollContainer();
+            if (c) { c.scrollTop = c.scrollHeight; }
+            else { window.scrollTo(0, document.body.scrollHeight); }
+          }
+          var userScrolling = false;
+          document.addEventListener('touchmove', function () {
+            userScrolling = true;
+          }, { passive: true, capture: true });
+          document.addEventListener('scroll', function () {
+            if (userScrolling) {
+              pinnedBottom = atBottom();
+              try {
+                localStorage.setItem('cgptPinnedBottom',
+                  pinnedBottom ? '1' : '0');
+              } catch (e) {}
+              userScrolling = false;
+            }
+          }, { passive: true, capture: true });
+          if (document.body) {
+            var pinObserver = new MutationObserver(function () {
+              if (pinnedBottom) { goBottom(); }
+            });
+            pinObserver.observe(document.body,
+              { childList: true, subtree: true, characterData: true });
+          }
+          // After load/reload, keep returning to bottom for a few
+          // seconds while history streams in.
+          if (pinnedBottom) {
+            var pinTicks = 0;
+            var pinTimer = setInterval(function () {
+              goBottom();
+              pinTicks += 1;
+              if (pinTicks > 12) { clearInterval(pinTimer); }
+            }, 400);
+          }
+
           var draftTimer = null;
           document.addEventListener('input', function (event) {
             var target = event.target;

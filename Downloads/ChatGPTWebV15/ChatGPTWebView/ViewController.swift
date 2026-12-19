@@ -623,7 +623,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             },
             onDiagnose: { [weak self] completion in
                 guard let self = self else { completion(""); return }
-                let infoScript = "(function(){var f=[];try{for(var i=0;i<window.frames.length;i++){try{f.push(window.frames[i].location.href)}catch(e){f.push('cross-origin')}}}catch(e){}return 'url='+location.href+' ready='+document.readyState+' installed='+!!window.__cgptInstalled+' frames='+window.frames.length+' ['+f.join(' | ')+']';})()"
+                let infoScript = "(function(){var f=[];try{for(var i=0;i<window.frames.length;i++){try{f.push(window.frames[i].location.href)}catch(e){f.push('cross-origin')}}}catch(e){}var cs='';try{cs=getComputedStyle(document.body).backgroundColor}catch(e){}var th='';try{th=localStorage.getItem('theme')}catch(e){}return 'url='+location.href+' ready='+document.readyState+' installed='+!!window.__cgptInstalled+' frames='+window.frames.length+' ['+f.join(' | ')+'] appearance='+(window.__cgptAppearance||'none')+' htmlClass='+document.documentElement.className+' themeLS='+th+' bodyBg='+cs;})()"
                 self.webView.evaluateJavaScript(infoScript) { info, _ in
                     let header = info as? String ?? "no-info"
                     self.webView.evaluateJavaScript(self.dotScript()) { dotResult, _ in
@@ -1281,7 +1281,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                   .map(function (v) { return Math.round(v); }).join(','));
               shown += 1;
             });
-            return lines.join('\n');
+            return lines.join('\\n');
           };
 
           function post(payload) {

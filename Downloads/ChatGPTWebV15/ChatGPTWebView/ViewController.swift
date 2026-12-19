@@ -1036,6 +1036,35 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
           try {
             var APPEARANCE = '\(appearanceMode.rawValue)';
             window.__cgptAppearance = APPEARANCE;
+            // The Dot avatar canvas paints its own black background,
+            // so CSS transparency is not enough: force an alpha
+            // drawing buffer and a transparent clear colour in the
+            // orbit frame, before its own scripts create the canvas.
+            if (location.pathname.indexOf('orbit-renderer') !== -1 &&
+                !window.__cgptOrbitPatched) {
+              window.__cgptOrbitPatched = true;
+              var origGetContext =
+                HTMLCanvasElement.prototype.getContext;
+              HTMLCanvasElement.prototype.getContext = function (type,
+                  attrs) {
+                if (type && type.indexOf('webgl') !== -1) {
+                  attrs = attrs || {};
+                  attrs.alpha = true;
+                  attrs.premultipliedAlpha = false;
+                }
+                return origGetContext.call(this, type, attrs);
+              };
+              ['WebGLRenderingContext', 'WebGL2RenderingContext']
+                .forEach(function (name) {
+                  var proto = window[name] && window[name].prototype;
+                  if (!proto || proto.__cgptClearPatched) { return; }
+                  proto.__cgptClearPatched = true;
+                  var origClearColor = proto.clearColor;
+                  proto.clearColor = function (r, g, b, a) {
+                    return origClearColor.call(this, 0, 0, 0, 0);
+                  };
+                });
+            }
             function apply() {
               try {
                 var dark = APPEARANCE === 'dark' ||
@@ -1087,7 +1116,10 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                   document.head.appendChild(style);
                 }
                 if (style) {
-                  var css = 'iframe{background:transparent!important;}';
+                  var css = 'iframe{background:transparent!important;}'
+                    + (dark
+                      ? 'iframe{mix-blend-mode:screen;}'
+                      : 'iframe{mix-blend-mode:normal;}');
                   if (location.pathname.indexOf('orbit-renderer') !== -1) {
                     css += 'html,body{background:transparent!important;}';
                   }

@@ -154,7 +154,7 @@ except Exception as error:  # noqa: BLE001 - report and fail the build
 
 with open(APP_DIR / "Info.plist", "rb") as handle:
     info = plistlib.load(handle)
-check(info.get("CFBundleShortVersionString") == "27.0", "Info.plist version is 27.0 (v27)")
+check(info.get("CFBundleShortVersionString") == "28.0", "Info.plist version is 28.0 (v28)")
 check("UILaunchStoryboardName" not in info,
       "Info.plist does not reference a missing launch storyboard")
 check("UILaunchScreen" in info, "Info.plist declares a generated launch screen")

@@ -102,10 +102,10 @@ final class SettingsViewController: UIViewController {
             scrollView.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor),
-            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 20),
-            stack.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -20),
-            stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -20)
+            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 16),
+            stack.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -16),
+            stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -16)
         ])
 
         // Display mode
@@ -136,15 +136,8 @@ final class SettingsViewController: UIViewController {
             actionButton(title: "Thêm tài khoản", filled: false, action: #selector(addAccountTapped))
         )
 
-        // Appearance
-        stack.addArrangedSubview(sectionHeader("Giao diện", icon: "paintpalette.fill", color: .systemPurple))
-        appearanceControl.selectedSegmentIndex =
-            AppearanceMode.allCases.firstIndex(of: state.appearanceMode) ?? 0
-        styleSegmented(appearanceControl)
-        appearanceControl.addTarget(
-            self, action: #selector(appearanceChanged), for: .valueChanged)
-        stack.addArrangedSubview(appearanceControl)
-
+        // Giao diện
+        stack.addArrangedSubview(sectionHeader("Giao diện", icon: "textformat.size", color: .systemPurple))
         let fontRow = UIStackView()
         fontRow.axis = .horizontal
         fontRow.spacing = 12

@@ -122,8 +122,8 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
     private var appearanceMode: AppearanceMode {
         get {
-            let raw = UserDefaults.standard.string(forKey: DefaultsKey.appearanceMode) ?? ""
-            return AppearanceMode(rawValue: raw) ?? .system
+            // Appearance feature removed: always system.
+            return .system
         }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: DefaultsKey.appearanceMode) }
     }
@@ -1031,198 +1031,9 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     /// on every Settings change, so light/dark reaches the chat itself
     /// and not only the Settings sheet.
     private func appearanceScript() -> String {
-        return """
-        (function () {
-          try {
-            var APPEARANCE = '\(appearanceMode.rawValue)';
-            window.__cgptAppearance = APPEARANCE;
-            // The Dot avatar canvas paints its own black background,
-            // so CSS transparency is not enough: force an alpha
-            // drawing buffer and a transparent clear colour in the
-            // orbit frame, before its own scripts create the canvas.
-            if (location.pathname.indexOf('orbit-renderer') !== -1 &&
-                !window.__cgptOrbitPatched) {
-              window.__cgptOrbitPatched = true;
-              var origGetContext =
-                HTMLCanvasElement.prototype.getContext;
-              HTMLCanvasElement.prototype.getContext = function (type,
-                  attrs) {
-                if (type && type.indexOf('webgl') !== -1) {
-                  attrs = attrs || {};
-                  attrs.alpha = true;
-                  attrs.premultipliedAlpha = false;
-                }
-                return origGetContext.call(this, type, attrs);
-              };
-              ['WebGLRenderingContext', 'WebGL2RenderingContext']
-                .forEach(function (name) {
-                  var proto = window[name] && window[name].prototype;
-                  if (!proto || proto.__cgptClearPatched) { return; }
-                  proto.__cgptClearPatched = true;
-                  var origClearColor = proto.clearColor;
-                  proto.clearColor = function (r, g, b, a) {
-                    return origClearColor.call(this, 0, 0, 0, 0);
-                  };
-                });
-            }
-            function apply() {
-              try {
-                var dark = APPEARANCE === 'dark' ||
-                  (APPEARANCE !== 'light' &&
-                   window.matchMedia &&
-                   window.matchMedia('(prefers-color-scheme: dark)')
-                     .matches);
-                try {
-                  if (APPEARANCE === 'dark' || APPEARANCE === 'light') {
-                    localStorage.setItem('theme', APPEARANCE);
-                    // Also flip the web app's own theme setting,
-                    // whatever key it stores it under, so ChatGPT
-                    // itself renders the chosen appearance.
-                    for (var i = 0; i < localStorage.length; i++) {
-                      var key = localStorage.key(i);
-                      if (!key || key === 'theme') { continue; }
-                      if (!/theme|appearance|color-?mode/i.test(key)) {
-                        continue;
-                      }
-                      var value = localStorage.getItem(key);
-                      if (value === 'light' || value === 'dark' ||
-                          value === 'system') {
-                        localStorage.setItem(key, APPEARANCE);
-                      }
-                    }
-                  } else {
-                    localStorage.removeItem('theme');
-                  }
-                } catch (e) {}
-                var root = document.documentElement;
-                if (!root) { return; }
-                root.classList.toggle('dark', dark);
-                root.classList.toggle('light', !dark);
-                root.dataset.theme = dark ? 'dark' : 'light';
-                root.style.setProperty('color-scheme',
-                  dark ? 'dark' : 'light', 'important');
-                if (document.body) {
-                  document.body.classList.toggle('dark', dark);
-                  document.body.classList.toggle('light', !dark);
-                }
-                // The Dot avatar is an orbit-renderer iframe with a
-                // black background; centred over a light chat it shows
-                // as a black square. Make that frame transparent so
-                // only the cloud shows, in both appearances.
-                var style = document.getElementById('cgpt-orbit');
-                if (!style && document.head) {
-                  style = document.createElement('style');
-                  style.id = 'cgpt-orbit';
-                  document.head.appendChild(style);
-                }
-                if (style) {
-                  // Absolute black-square removal: the orbit canvas
-                  // is opaque black around a white cloud. Screen
-                  // blending makes black transparent on dark;
-                  // invert + multiply makes the frame transparent
-                  // on light. A soft ellipse mask trims corners.
-                  var css = 'iframe{background:transparent!important;'
-                    + '-webkit-mask-image:radial-gradient(ellipse 54% 48% '
-                    + 'at 50% 46%,black 62%,transparent 78%);'
-                    + 'mask-image:radial-gradient(ellipse 54% 48% '
-                    + 'at 50% 46%,black 62%,transparent 78%);}'
-                    + (dark
-                      ? 'iframe{mix-blend-mode:screen;filter:none;transform:scale(.84);transform-origin:50% 0;}'
-                      : 'iframe{mix-blend-mode:multiply;'
-                        + 'filter:invert(0.88);opacity:.92;}');
-                  if (style.textContent !== css) {
-                    style.textContent = css;
-                  }
-                }
-              } catch (e) {
-                window.__cgptAppearanceError =
-                  String(e && e.message ? e.message : e);
-              }
-            }
-            window.__cgptApplyAppearance = apply;
-            apply();
-            // Watchdog around the locked Dot script: after the
-            // activity panel closes, ChatGPT can swap the pill for a
-            // wide status container and leave the avatar at the edge.
-            // Re-centre the orbit avatar and cap the wide pill.
-            if (!window.__cgptDotWatchdog &&
-                location.pathname.indexOf('/dots/') !== -1) {
-              window.__cgptDotWatchdog = true;
-              setInterval(function () {
-                try {
-                  var frames = document.querySelectorAll('iframe');
-                  Array.prototype.forEach.call(frames, function (f) {
-                    if ((f.src || '').indexOf('orbit-renderer') === -1) {
-                      return;
-                    }
-                    var r = f.getBoundingClientRect();
-                    var cx = r.left + r.width / 2;
-                    if (Math.abs(cx - window.innerWidth / 2) > 12 &&
-                        r.width > 30) {
-                      f.style.setProperty('position', 'fixed',
-                        'important');
-                      f.style.setProperty('left',
-                        'calc(50% - ' + (r.width / 2) + 'px)',
-                        'important');
-                      f.style.setProperty('top', '0', 'important');
-                      f.style.setProperty('z-index', '9999',
-                        'important');
-                    }
-                  });
-                  var panels = document.querySelectorAll(
-                    '[role="dialog"],aside,div');
-                  Array.prototype.forEach.call(panels, function (el) {
-                    var r = el.getBoundingClientRect();
-                    var t = el.textContent || '';
-                    if (r.width > window.innerWidth && r.height > 300 &&
-                        t.indexOf('Hoạt động') !== -1 &&
-                        t.indexOf('Tệp') !== -1) {
-                      el.style.setProperty('width', '100vw',
-                        'important');
-                      el.style.setProperty('max-width', '100vw',
-                        'important');
-                      el.style.setProperty('left', '0', 'important');
-                      el.style.setProperty('right', '0', 'important');
-                      el.style.setProperty('transform', 'none',
-                        'important');
-                    }
-                  });
-                  var divs = document.querySelectorAll('div');
-                  Array.prototype.forEach.call(divs, function (d) {
-                    var r = d.getBoundingClientRect();
-                    if (r.width > 180 && r.top > 40 && r.top < 140 &&
-                        (d.textContent || '').indexOf('Dot') !== -1 &&
-                        d.style.position === 'fixed') {
-                      d.style.setProperty('max-width', '150px',
-                        'important');
-                      d.style.setProperty('overflow', 'hidden',
-                        'important');
-                      d.style.setProperty('left',
-                        'calc(50% - 75px)', 'important');
-                      d.style.setProperty('top', '54px', 'important');
-                    }
-                  });
-                } catch (e) {}
-              }, 1000);
-            }
-            if (!window.__cgptAppearanceWatching && document.body) {
-              window.__cgptAppearanceWatching = true;
-              var timer = null;
-              new MutationObserver(function () {
-                if (timer) { return; }
-                timer = setTimeout(function () {
-                  timer = null;
-                  apply();
-                }, 400);
-              }).observe(document.documentElement,
-                { attributes: true, attributeFilter: ['class'] });
-            }
-            return 'ok:' + APPEARANCE;
-          } catch (e) {
-            return 'ERR:' + String(e && e.message ? e.message : e);
-          }
-        })();
-        """
+        // Appearance feature removed: ChatGPT renders its own
+        // light/dark exactly as standard. No blend/mask/watchdog.
+        return "window.__cgptAppearance='removed';"
     }
 
     private func documentStartScript() -> String {
@@ -1846,27 +1657,68 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             if (!c) { return true; }
             return c.scrollHeight - c.scrollTop - c.clientHeight < 160;
           }
+          var pinFramePending = false;
           function goBottom() {
-            var c = scrollContainer();
-            if (c) { c.scrollTop = c.scrollHeight; }
-            else { window.scrollTo(0, document.body.scrollHeight); }
+            if (pinFramePending) { return; }
+            pinFramePending = true;
+            requestAnimationFrame(function () {
+              pinFramePending = false;
+              if (!pinnedBottom) { return; }
+              var c = scrollContainer();
+              if (c) {
+                if (c.scrollHeight - c.scrollTop -
+                    c.clientHeight > 4) {
+                  c.scrollTop = c.scrollHeight;
+                }
+              } else {
+                window.scrollTo(0, document.body.scrollHeight);
+              }
+            });
           }
           var userScrolling = false;
+          var userScrollEndTimer = null;
           document.addEventListener('touchmove', function () {
             userScrolling = true;
-          }, { passive: true, capture: true });
-          document.addEventListener('scroll', function () {
-            if (userScrolling) {
-              pinnedBottom = atBottom();
-              try {
-                localStorage.setItem('cgptPinnedBottom',
-                  pinnedBottom ? '1' : '0');
-              } catch (e) {}
-              userScrolling = false;
+            if (userScrollEndTimer) {
+              clearTimeout(userScrollEndTimer);
+              userScrollEndTimer = null;
             }
           }, { passive: true, capture: true });
+          document.addEventListener('touchend', function () {
+            // Keep tracking through momentum scrolling, otherwise a
+            // flick up reads as still-at-bottom and the pin fights it.
+            if (userScrollEndTimer) {
+              clearTimeout(userScrollEndTimer);
+            }
+            userScrollEndTimer = setTimeout(function () {
+              userScrolling = false;
+            }, 900);
+          }, { passive: true, capture: true });
+          document.addEventListener('scroll', function (event) {
+            if (!userScrolling) { return; }
+            // Only the chat scroller counts; scrolling the activity
+            // panel must not unpin the chat.
+            var c = scrollContainer();
+            if (c && event.target !== c &&
+                event.target !== document) { return; }
+            pinnedBottom = atBottom();
+            try {
+              localStorage.setItem('cgptPinnedBottom',
+                pinnedBottom ? '1' : '0');
+            } catch (e) {}
+          }, { passive: true, capture: true });
           if (document.body) {
+            var pinHref = location.href;
             var pinObserver = new MutationObserver(function () {
+              if (location.href !== pinHref) {
+                // New conversation: start pinned to its latest
+                // message even if history was being read in the old one.
+                pinHref = location.href;
+                pinnedBottom = true;
+                try {
+                  localStorage.setItem('cgptPinnedBottom', '1');
+                } catch (e) {}
+              }
               if (pinnedBottom) { goBottom(); }
             });
             pinObserver.observe(document.body,

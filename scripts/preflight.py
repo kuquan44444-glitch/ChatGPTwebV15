@@ -7,6 +7,7 @@ Standard library only, so it runs before any tool installation.
 import json
 import plistlib
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,6 +18,11 @@ REQUIRED_FILES = [
     ROOT / "codemagic.yaml",
     PROJECT_DIR / "AppDelegate.swift",
     PROJECT_DIR / "ChatGPTWebV15.xcodeproj" / "project.pbxproj",
+    PROJECT_DIR
+    / "ChatGPTWebV15.xcodeproj"
+    / "xcshareddata"
+    / "xcschemes"
+    / "ChatGPTWebV15.xcscheme",
     APP_DIR / "ViewController.swift",
     APP_DIR / "SettingsViewController.swift",
     APP_DIR / "Info.plist",
@@ -64,6 +70,31 @@ check("ChatGPTWebV15 - iOS IPA unsigned (ESign)" in codemagic,
       "Codemagic workflow name is present")
 check("artifacts/ChatGPTWebV15-unsigned.ipa" in codemagic,
       "Codemagic artifact path is present")
+# xcodebuild rejects -derivedDataPath together with -target; it requires
+# -scheme (build log 2026-12-19). Keep the shared scheme and this pairing.
+check('-scheme "$SCHEME_NAME"' in codemagic,
+      "Codemagic builds with the shared scheme")
+check("-target" not in codemagic,
+      "Codemagic does not combine -target with -derivedDataPath")
+
+scheme_path = (
+    PROJECT_DIR
+    / "ChatGPTWebV15.xcodeproj"
+    / "xcshareddata"
+    / "xcschemes"
+    / "ChatGPTWebV15.xcscheme"
+)
+try:
+    scheme_root = ET.parse(scheme_path).getroot()
+    references = scheme_root.iter("BuildableReference")
+    blueprint_ids = {ref.get("BlueprintIdentifier") for ref in references}
+    check(
+        blueprint_ids == {"60A707C42DD5BE7300672D6A"}
+        and "60A707C42DD5BE7300672D6A /* ChatGPTWebV15 */" in project,
+        "shared scheme points at the ChatGPTWebV15 target",
+    )
+except Exception as error:  # noqa: BLE001 - report and fail the build
+    check(False, "shared scheme is valid XML (%s)" % error)
 
 with open(APP_DIR / "Info.plist", "rb") as handle:
     info = plistlib.load(handle)

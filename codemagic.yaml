@@ -9,7 +9,7 @@ workflows:
       xcode: latest
       vars:
         PROJECT_PATH: "Downloads/ChatGPTWebV15/ChatGPTWebV15.xcodeproj"
-        TARGET_NAME: "ChatGPTWebV15"
+        SCHEME_NAME: "ChatGPTWebV15"
     scripts:
       - name: Preflight source and config
         script: |
@@ -23,9 +23,10 @@ workflows:
           mkdir -p build
           xcodebuild \
             -project "$PROJECT_PATH" \
-            -target "$TARGET_NAME" \
+            -scheme "$SCHEME_NAME" \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath "$CM_BUILD_DIR/build/DerivedData" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \

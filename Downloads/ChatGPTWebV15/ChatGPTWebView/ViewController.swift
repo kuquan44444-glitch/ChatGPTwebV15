@@ -623,7 +623,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             },
             onDiagnose: { [weak self] completion in
                 guard let self = self else { completion(""); return }
-                let infoScript = "(function(){var f=[];try{for(var i=0;i<window.frames.length;i++){try{f.push(window.frames[i].location.href)}catch(e){f.push('cross-origin')}}}catch(e){}var cs='';try{cs=getComputedStyle(document.body).backgroundColor}catch(e){}var th='';try{th=localStorage.getItem('theme')}catch(e){}function bg(sel){try{var el=document.querySelector(sel);return el?getComputedStyle(el).backgroundColor:'none'}catch(e){return 'err'}}function centre(){try{var el=document.elementFromPoint(window.innerWidth/2,window.innerHeight/2);if(!el)return 'none';var cs=getComputedStyle(el);return el.tagName+'.'+String(el.className).slice(0,60)+' bg='+cs.backgroundColor+' color='+cs.color}catch(e){return 'err'}}function btns(){var out=[];var ns=document.querySelectorAll('button,a');for(var i=0;i<ns.length&&out.length<12;i++){var r=ns[i].getBoundingClientRect();if(r.top<140&&r.width>0){out.push((ns[i].getAttribute('aria-label')||ns[i].textContent||'').trim().slice(0,20)+'@'+Math.round(r.left)+','+Math.round(r.top)+','+Math.round(r.width)+'x'+Math.round(r.height))}}return out.join(' | ')}return 'url='+location.href+' ready='+document.readyState+' installed='+!!window.__cgptInstalled+' frames='+window.frames.length+' ['+f.join(' | ')+'] appearance='+(window.__cgptAppearance||'none')+' htmlClass='+document.documentElement.className+' themeLS='+th+' bodyBg='+cs+' mainBg='+bg('main')+' formBg='+bg('form')+' composerBg='+bg('[contenteditable=true]')+' scripts=dot:'+!!window.__cgptDotInstalled+',big:'+!!window.__cgptInstalled+',app:'+(window.__cgptAppearance||'none')+' centre='+centre()+' topBtns=['+btns()+']';})()"
+                let infoScript = "(function(){var f=[];try{for(var i=0;i<window.frames.length;i++){try{f.push(window.frames[i].location.href)}catch(e){f.push('cross-origin')}}}catch(e){}var cs='';try{cs=getComputedStyle(document.body).backgroundColor}catch(e){}var th='';try{th=localStorage.getItem('theme')}catch(e){}function bg(sel){try{var el=document.querySelector(sel);return el?getComputedStyle(el).backgroundColor:'none'}catch(e){return 'err'}}function themeKeys(){try{var out=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&/theme|appearance|color/i.test(k))out.push(k+'='+String(localStorage.getItem(k)).slice(0,40))}return '['+out.join(' | ')+']'}catch(e){return 'err'}}function centre(){try{var el=document.elementFromPoint(window.innerWidth/2,window.innerHeight/2);if(!el)return 'none';var cs=getComputedStyle(el);return el.tagName+'.'+String(el.className).slice(0,60)+' bg='+cs.backgroundColor+' color='+cs.color}catch(e){return 'err'}}function btns(){var out=[];var ns=document.querySelectorAll('button,a');for(var i=0;i<ns.length&&out.length<12;i++){var r=ns[i].getBoundingClientRect();if(r.top<140&&r.width>0){out.push((ns[i].getAttribute('aria-label')||ns[i].textContent||'').trim().slice(0,20)+'@'+Math.round(r.left)+','+Math.round(r.top)+','+Math.round(r.width)+'x'+Math.round(r.height))}}return out.join(' | ')}return 'url='+location.href+' ready='+document.readyState+' installed='+!!window.__cgptInstalled+' frames='+window.frames.length+' ['+f.join(' | ')+'] appearance='+(window.__cgptAppearance||'none')+' htmlClass='+document.documentElement.className+' themeLS='+th+' bodyBg='+cs+' mainBg='+bg('main')+' formBg='+bg('form')+' composerBg='+bg('[contenteditable=true]')+' scripts=dot:'+!!window.__cgptDotInstalled+',big:'+!!window.__cgptInstalled+',app:'+(window.__cgptAppearance||'none')+' themeKeys='+themeKeys()+' centre='+centre()+' topBtns=['+btns()+']';})()"
                 self.webView.evaluateJavaScript(infoScript) { info, _ in
                     let header = info as? String ?? "no-info"
                     self.webView.evaluateJavaScript(self.dotScript()) { dotResult, _ in
@@ -1046,6 +1046,21 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                 try {
                   if (APPEARANCE === 'dark' || APPEARANCE === 'light') {
                     localStorage.setItem('theme', APPEARANCE);
+                    // Also flip the web app's own theme setting,
+                    // whatever key it stores it under, so ChatGPT
+                    // itself renders the chosen appearance.
+                    for (var i = 0; i < localStorage.length; i++) {
+                      var key = localStorage.key(i);
+                      if (!key || key === 'theme') { continue; }
+                      if (!/theme|appearance|color-?mode/i.test(key)) {
+                        continue;
+                      }
+                      var value = localStorage.getItem(key);
+                      if (value === 'light' || value === 'dark' ||
+                          value === 'system') {
+                        localStorage.setItem(key, APPEARANCE);
+                      }
+                    }
                   } else {
                     localStorage.removeItem('theme');
                   }

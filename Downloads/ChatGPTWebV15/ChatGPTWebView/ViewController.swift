@@ -823,15 +823,24 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         return """
         (function () {
           var MODE = '\(displayMode.rawValue)';
+          var APPEARANCE = '\(appearanceMode.rawValue)';
           window.__chatGPTWebV15DisplayMode = MODE;
           try {
             localStorage.setItem('sidebar-expanded-state', 'false');
+            // Enforce the chosen appearance before ChatGPT's own scripts
+            // read it. Without this the page follows the phone's system
+            // scheme and stays dark while Settings shows light.
+            if (APPEARANCE === 'dark' || APPEARANCE === 'light') {
+              localStorage.setItem('theme', APPEARANCE);
+            } else {
+              localStorage.removeItem('theme');
+            }
           } catch (e) {}
-          if (MODE !== 'pc') { return; }
 
           // Desktop identity for feature gating, without touching touch
           // support: maxTouchPoints stays real so taps, the composer and
           // voice input keep working on the phone.
+          if (MODE === 'pc') {
           try {
             Object.defineProperty(navigator, 'platform', {
               get: function () { return 'MacIntel'; }
@@ -867,6 +876,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
               }
             });
           } catch (e) {}
+          }
 
           // Report a mouse-like pointer so desktop controls gated on
           // hover / fine pointer are offered. Width queries are left
@@ -885,9 +895,21 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             };
             window.matchMedia = function (query) {
               var normalized = String(query).toLowerCase().replace(/\\s+/g, '');
-              if (Object.prototype.hasOwnProperty.call(desktopQueries, normalized)) {
+              var forced = null;
+              if (APPEARANCE === 'dark' || APPEARANCE === 'light') {
+                if (normalized === '(prefers-color-scheme:dark)') {
+                  forced = APPEARANCE === 'dark';
+                } else if (normalized === '(prefers-color-scheme:light)') {
+                  forced = APPEARANCE === 'light';
+                }
+              }
+              if (forced === null && MODE === 'pc' &&
+                  Object.prototype.hasOwnProperty.call(desktopQueries, normalized)) {
+                forced = desktopQueries[normalized];
+              }
+              if (forced !== null) {
                 return {
-                  matches: desktopQueries[normalized],
+                  matches: forced,
                   media: query,
                   onchange: null,
                   addListener: function () {},
@@ -967,6 +989,23 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
               + 'background:rgba(128,128,128,.14);color:inherit;'
               + 'font:500 14px -apple-system,system-ui,sans-serif;'
               + '-webkit-appearance:none;appearance:none;}';
+            if (!isDark()) {
+              // Force the light surfaces too: Dot can keep a black
+              // background from its own state even in light mode.
+              css += ''
+                + 'html:not(.dark){--main-surface-primary:#ffffff;'
+                + '--main-surface-secondary:#f4f4f4;'
+                + '--main-surface-tertiary:#ececec;'
+                + '--sidebar-surface-primary:#f9f9f9;'
+                + '--text-primary:#0d0d0d;--text-secondary:#5d5d5d;'
+                + '--text-tertiary:#8f8f8f;'
+                + '--border-light:rgba(0,0,0,.1);'
+                + '--border-medium:rgba(0,0,0,.15);'
+                + '--message-surface:#f4f4f4;}'
+                + 'html:not(.dark) body,html:not(.dark) main{'
+                + 'background:#ffffff!important;color:#0d0d0d;}'
+                + 'html:not(.dark) form{background:#f4f4f4!important;}';
+            }
             if (isDark()) {
               // Standard large-app dark palette: warm dark grey surfaces
               // instead of pure black, soft white text. ChatGPT's own
@@ -1015,6 +1054,12 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
           function applyAppearance() {
             var dark = isDark();
             document.documentElement.classList.toggle('dark', dark);
+            document.documentElement.classList.toggle('light', !dark);
+            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+            if (document.body) {
+              document.body.classList.toggle('dark', dark);
+              document.body.classList.toggle('light', !dark);
+            }
             document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
             try {
               if (settings.appearance === 'system') {
@@ -1121,15 +1166,17 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
               el.dataset.cgptTop = String(Math.max(0, rect.top));
               el.dataset.cgptCorrection = '0';
             }
-            el.style.position = 'fixed';
-            el.style.left = '50%';
-            el.style.top = el.dataset.cgptTop + 'px';
-            el.style.marginLeft = '0';
-            el.style.marginRight = '0';
-            el.style.zIndex = '60';
             var correction = parseFloat(el.dataset.cgptCorrection || '0');
-            el.style.transform =
-              'translateX(calc(-50% + ' + correction.toFixed(1) + 'px))';
+            var halfWidth = rect.width / 2;
+            el.style.setProperty('position', 'fixed', 'important');
+            el.style.setProperty('left',
+              'calc(50% - ' + halfWidth.toFixed(1) + 'px + ' +
+              correction.toFixed(1) + 'px)', 'important');
+            el.style.setProperty('top', el.dataset.cgptTop + 'px', 'important');
+            el.style.setProperty('margin-left', '0', 'important');
+            el.style.setProperty('margin-right', '0', 'important');
+            el.style.setProperty('transform', 'none', 'important');
+            el.style.setProperty('z-index', '9999', 'important');
             el.dataset.cgptCentered = '1';
             // Verify on the next frame: a transformed ancestor makes
             // fixed positioning relative to that ancestor, so measure
@@ -1143,8 +1190,9 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                 var next = parseFloat(el.dataset.cgptCorrection || '0') +
                   residual;
                 el.dataset.cgptCorrection = String(next);
-                el.style.transform =
-                  'translateX(calc(-50% + ' + next.toFixed(1) + 'px))';
+                el.style.setProperty('left',
+                  'calc(50% - ' + (nowRect.width / 2).toFixed(1) +
+                  'px + ' + next.toFixed(1) + 'px)', 'important');
               }
             };
             if (window.requestAnimationFrame) {

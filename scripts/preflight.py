@@ -86,6 +86,11 @@ check("ChatTheme" not in settings and "ChatTheme" not in view_controller,
       "chat background theme feature is removed")
 check("applyAppearanceToPageAndReload" in view_controller,
       "appearance change reloads the page into the chosen mode")
+check("prefers-color-scheme:dark" in view_controller
+      and "localStorage.setItem('theme', APPEARANCE)" in view_controller,
+      "appearance is enforced before page scripts read it")
+check("html:not(.dark) body" in view_controller,
+      "light surfaces are forced in light mode")
 check("#212121" in view_controller and "#2f2f2f" in view_controller,
       "dark palette uses standard dark-grey surfaces")
 check("https://chatgpt.com/auth/login" in view_controller,
@@ -130,7 +135,7 @@ except Exception as error:  # noqa: BLE001 - report and fail the build
 
 with open(APP_DIR / "Info.plist", "rb") as handle:
     info = plistlib.load(handle)
-check(info.get("CFBundleShortVersionString") == "1.3", "Info.plist version is 1.3")
+check(info.get("CFBundleShortVersionString") == "1.4", "Info.plist version is 1.4")
 check("UILaunchStoryboardName" not in info,
       "Info.plist does not reference a missing launch storyboard")
 check("UILaunchScreen" in info, "Info.plist declares a generated launch screen")

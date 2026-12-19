@@ -236,11 +236,13 @@ final class SettingsViewController: UIViewController {
 
         let version = Bundle.main.object(
             forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let build = Bundle.main.object(
+            forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         let versionLabel = UILabel()
         versionLabel.font = .preferredFont(forTextStyle: .caption1)
         versionLabel.textColor = .tertiaryLabel
         versionLabel.textAlignment = .center
-        versionLabel.text = version.isEmpty ? "ChatGPTWebV15" : "ChatGPTWebV15 \(version)"
+        versionLabel.text = version.isEmpty ? "ChatGPTWebV15" : "Phiên bản \(version) (build \(build))"
         stack.addArrangedSubview(versionLabel)
     }
 

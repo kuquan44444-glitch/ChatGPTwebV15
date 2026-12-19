@@ -81,6 +81,10 @@ check("func dotScript()" in view_controller,
       "standalone Dot centring script present (locked, device-verified)")
 check("func appearanceScript()" in view_controller,
       "standalone appearance script present")
+check("\\\\(appearanceMode" not in view_controller,
+      "appearance interpolation is not escaped into a literal")
+check("centerDot();" not in view_controller,
+      "large script does not fight locked Dot centring")
 check("showToast" in settings and "sectionHeader" in settings,
       "Settings confirms every change with a toast")
 check('max-w-"]{max-width' not in view_controller,
@@ -151,7 +155,7 @@ except Exception as error:  # noqa: BLE001 - report and fail the build
 
 with open(APP_DIR / "Info.plist", "rb") as handle:
     info = plistlib.load(handle)
-check(info.get("CFBundleShortVersionString") == "23.0", "Info.plist version is 23.0 (v23)")
+check(info.get("CFBundleShortVersionString") == "24.0", "Info.plist version is 24.0 (v24)")
 check("UILaunchStoryboardName" not in info,
       "Info.plist does not reference a missing launch storyboard")
 check("UILaunchScreen" in info, "Info.plist declares a generated launch screen")

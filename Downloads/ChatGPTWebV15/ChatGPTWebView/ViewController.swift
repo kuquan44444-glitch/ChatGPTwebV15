@@ -623,7 +623,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             },
             onDiagnose: { [weak self] completion in
                 guard let self = self else { completion(""); return }
-                let infoScript = "(function(){var f=[];try{for(var i=0;i<window.frames.length;i++){try{f.push(window.frames[i].location.href)}catch(e){f.push('cross-origin')}}}catch(e){}var cs='';try{cs=getComputedStyle(document.body).backgroundColor}catch(e){}var th='';try{th=localStorage.getItem('theme')}catch(e){}return 'url='+location.href+' ready='+document.readyState+' installed='+!!window.__cgptInstalled+' frames='+window.frames.length+' ['+f.join(' | ')+'] appearance='+(window.__cgptAppearance||'none')+' htmlClass='+document.documentElement.className+' themeLS='+th+' bodyBg='+cs;})()"
+                let infoScript = "(function(){var f=[];try{for(var i=0;i<window.frames.length;i++){try{f.push(window.frames[i].location.href)}catch(e){f.push('cross-origin')}}}catch(e){}var cs='';try{cs=getComputedStyle(document.body).backgroundColor}catch(e){}var th='';try{th=localStorage.getItem('theme')}catch(e){}function bg(sel){try{var el=document.querySelector(sel);return el?getComputedStyle(el).backgroundColor:'none'}catch(e){return 'err'}}function btns(){var out=[];var ns=document.querySelectorAll('button,a');for(var i=0;i<ns.length&&out.length<12;i++){var r=ns[i].getBoundingClientRect();if(r.top<140&&r.width>0){out.push((ns[i].getAttribute('aria-label')||ns[i].textContent||'').trim().slice(0,20)+'@'+Math.round(r.left)+','+Math.round(r.top)+','+Math.round(r.width)+'x'+Math.round(r.height))}}return out.join(' | ')}return 'url='+location.href+' ready='+document.readyState+' installed='+!!window.__cgptInstalled+' frames='+window.frames.length+' ['+f.join(' | ')+'] appearance='+(window.__cgptAppearance||'none')+' htmlClass='+document.documentElement.className+' themeLS='+th+' bodyBg='+cs+' mainBg='+bg('main')+' formBg='+bg('form')+' composerBg='+bg('[contenteditable=true]')+' scripts=dot:'+!!window.__cgptDotInstalled+',big:'+!!window.__cgptInstalled+',app:'+(window.__cgptAppearance||'none')+' topBtns=['+btns()+']';})()"
                 self.webView.evaluateJavaScript(infoScript) { info, _ in
                     let header = info as? String ?? "no-info"
                     self.webView.evaluateJavaScript(self.dotScript()) { dotResult, _ in
@@ -1034,7 +1034,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         return """
         (function () {
           try {
-            var APPEARANCE = '\\(appearanceMode.rawValue)';
+            var APPEARANCE = '\(appearanceMode.rawValue)';
             window.__cgptAppearance = APPEARANCE;
             function apply() {
               try {
@@ -1246,44 +1246,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
           var cachedScrollContainer = null;
           var lastDotSearch = 0;
           window.__cgptError = '';
-          window.__cgptDiagnose = function () {
-            function describe(el) {
-              if (!el) { return 'none'; }
-              var r = el.getBoundingClientRect();
-              var cls = '';
-              try {
-                cls = String(el.className && el.className.baseVal !== undefined
-                  ? el.className.baseVal : el.className).slice(0, 80);
-              } catch (e) {}
-              return el.tagName + ' class=' + cls + ' rect=' +
-                [r.left, r.top, r.width, r.height]
-                  .map(function (v) { return Math.round(v); }).join(',') +
-                ' centered=' + (el.dataset.cgptCentered || 'no');
-            }
-            var lines = [
-              'innerWidth=' + window.innerWidth,
-              'error=' + (window.__cgptError || 'none'),
-              'panelOpen=' + (typeof overlayPanelOpen === 'function'
-                ? overlayPanelOpen() : 'unknown'),
-              'pill: ' + describe(cachedDotPill),
-              'avatar: ' + describe(cachedDotAvatar)
-            ];
-            var buttons = document.querySelectorAll('button, a');
-            var shown = 0;
-            Array.prototype.forEach.call(buttons, function (el) {
-              if (shown >= 14) { return; }
-              var r = el.getBoundingClientRect();
-              if (r.top > 140 || r.width === 0) { return; }
-              lines.push('btn [' +
-                (el.getAttribute('aria-label') || el.textContent || '')
-                  .trim().slice(0, 30) + '] rect=' +
-                [r.left, r.top, r.width, r.height]
-                  .map(function (v) { return Math.round(v); }).join(','));
-              shown += 1;
-            });
-            return lines.join('\\n');
-          };
-
           function post(payload) {
             try {
               if (window.webkit && window.webkit.messageHandlers &&
@@ -1739,7 +1701,8 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             try {
               applyAppearance();
               applyLayout();
-              centerDot();
+              // Dot centring is owned by the locked standalone
+              // dotScript; the large script must not fight it.
               applyLightMode();
               bindVoiceButton();
             } catch (e) {

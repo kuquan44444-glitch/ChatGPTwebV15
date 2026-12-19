@@ -69,6 +69,10 @@ check('max-w-"]{max-width' not in view_controller,
       "no broad max-width override that shifts the Dot header")
 check("WKWebsiteDataStore(forIdentifier:" in view_controller,
       "extra accounts get isolated persistent data stores")
+# Its completion handler receives a Bool; an empty closure fails to compile
+# (Codemagic log 2026-12-19).
+check("remove(forIdentifier: uuid) { _ in }" in view_controller,
+      "data-store removal completion takes its Bool argument")
 check("beginBackgroundTask" in view_controller,
       "background grace period is requested")
 check("WKWebsiteDataTypeDiskCache" in view_controller

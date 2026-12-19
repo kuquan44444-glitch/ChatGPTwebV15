@@ -370,8 +370,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         }
         webView.evaluateJavaScript(
             "window.__cgptSnapshotState ? window.__cgptSnapshotState() : null"
-        ) { [weak self] result, _ in
-            guard let self = self else { return }
+        ) { result, _ in
             guard let dict = result as? [String: Any] else { return }
             let defaults = UserDefaults.standard
             if let url = dict["url"] as? String {
@@ -698,7 +697,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             forKey: DefaultsKey.sessionCookie + "." + accountID)
         fallbackStores.removeValue(forKey: accountID)
         if #available(iOS 17.0, *), let uuid = UUID(uuidString: accountID) {
-            WKWebsiteDataStore.remove(forIdentifier: uuid) {}
+            WKWebsiteDataStore.remove(forIdentifier: uuid) { _ in }
         }
     }
 

@@ -100,15 +100,16 @@ check("beginBackgroundTask" in view_controller,
 check("WKWebsiteDataTypeDiskCache" in view_controller
       and "WKWebsiteDataTypeCookies" not in view_controller,
       "cache clear keeps cookies/login")
-check("AppearanceMode.allCases" in settings,
-      "settings exposes light/dark appearance")
+check("stack.addArrangedSubview(appearanceControl)" not in settings,
+      "settings has no light/dark appearance control")
 check("ChatTheme" not in settings and "ChatTheme" not in view_controller,
       "chat background theme feature is removed")
-check("applyAppearanceToPageAndReload" in view_controller,
-      "appearance change reloads the page into the chosen mode")
-check("prefers-color-scheme:dark" in view_controller
-      and "localStorage.setItem('theme', APPEARANCE)" in view_controller,
-      "appearance is enforced before page scripts read it")
+check("applyAppearanceToPageAndReload" not in view_controller,
+      "no appearance reload path remains")
+check("localStorage.removeItem('theme')" not in view_controller
+      and "localStorage.setItem('theme', APPEARANCE)" not in view_controller
+      and "function applyAppearance()" not in view_controller,
+      "app never forces or deletes ChatGPT's own theme choice")
 check("html:not(.dark) body" not in view_controller and
       "--main-surface-primary:#212121" not in view_controller,
       "no surface forcing that splits black/white patches")
@@ -154,7 +155,7 @@ except Exception as error:  # noqa: BLE001 - report and fail the build
 
 with open(APP_DIR / "Info.plist", "rb") as handle:
     info = plistlib.load(handle)
-check(info.get("CFBundleShortVersionString") == "31.0", "Info.plist version is 31.0 (v31)")
+check(info.get("CFBundleShortVersionString") == "32.0", "Info.plist version is 32.0 (v32)")
 check("UILaunchStoryboardName" not in info,
       "Info.plist does not reference a missing launch storyboard")
 check("UILaunchScreen" in info, "Info.plist declares a generated launch screen")

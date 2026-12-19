@@ -574,11 +574,8 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                 self.displayMode = mode
                 self.applyDisplayMode(reload: true)
             },
-            onAppearanceChanged: { [weak self] mode in
-                guard let self = self else { return }
-                self.appearanceMode = mode
-                self.applyAppearance()
-                self.applyAppearanceToPageAndReload()
+            onAppearanceChanged: { _ in
+                // Appearance feature removed; no UI calls this.
             },
             onLightModeChanged: { [weak self] enabled, turns in
                 guard let self = self else { return }
@@ -662,26 +659,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         overrideUserInterfaceStyle = appearanceMode.interfaceStyle
         view.window?.overrideUserInterfaceStyle = appearanceMode.interfaceStyle
         view.backgroundColor = .systemBackground
-    }
-
-    private func applyAppearanceToPageAndReload() {
-        installUserScripts()
-        let script: String
-        switch appearanceMode {
-        case .dark:
-            script = "try{localStorage.setItem('theme','dark');}catch(e){}"
-                + "document.documentElement.classList.add('dark');"
-        case .light:
-            script = "try{localStorage.setItem('theme','light');}catch(e){}"
-                + "document.documentElement.classList.remove('dark');"
-        case .system:
-            script = "try{localStorage.removeItem('theme');}catch(e){}"
-        }
-        webView.evaluateJavaScript(appearanceScript()) { [weak self] _, _ in
-            self?.webView.evaluateJavaScript(script) { [weak self] _, _ in
-                self?.webView.reload()
-            }
-        }
     }
 
     // MARK: - Account actions
@@ -1040,18 +1017,11 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         return """
         (function () {
           var MODE = '\(displayMode.rawValue)';
-          var APPEARANCE = '\(appearanceMode.rawValue)';
           window.__chatGPTWebV15DisplayMode = MODE;
           try {
             localStorage.setItem('sidebar-expanded-state', 'false');
-            // Enforce the chosen appearance before ChatGPT's own scripts
-            // read it. Without this the page follows the phone's system
-            // scheme and stays dark while Settings shows light.
-            if (APPEARANCE === 'dark' || APPEARANCE === 'light') {
-              localStorage.setItem('theme', APPEARANCE);
-            } else {
-              localStorage.removeItem('theme');
-            }
+            // No appearance handling: ChatGPT's own light/dark
+            // setting is left exactly as the user chose it.
           } catch (e) {}
 
           // Desktop identity for feature gating, without touching touch
@@ -1113,14 +1083,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             window.matchMedia = function (query) {
               var normalized = String(query).toLowerCase().replace(/\\s+/g, '');
               var forced = null;
-              if (APPEARANCE === 'dark' || APPEARANCE === 'light') {
-                if (normalized === '(prefers-color-scheme:dark)') {
-                  forced = APPEARANCE === 'dark';
-                } else if (normalized === '(prefers-color-scheme:light)') {
-                  forced = APPEARANCE === 'light';
-                }
-              }
-              if (forced === null && MODE === 'pc' &&
+              if (MODE === 'pc' &&
                   Object.prototype.hasOwnProperty.call(desktopQueries, normalized)) {
                 forced = desktopQueries[normalized];
               }
@@ -1223,33 +1186,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             if (document.documentElement.style.fontSize !== fontSize) {
               document.documentElement.style.fontSize = fontSize;
             }
-          }
-
-          function isDark() {
-            if (settings.appearance === 'dark') { return true; }
-            if (settings.appearance === 'light') { return false; }
-            try {
-              return window.matchMedia('(prefers-color-scheme: dark)').matches;
-            } catch (e) { return false; }
-          }
-
-          function applyAppearance() {
-            var dark = isDark();
-            document.documentElement.classList.toggle('dark', dark);
-            document.documentElement.classList.toggle('light', !dark);
-            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-            if (document.body) {
-              document.body.classList.toggle('dark', dark);
-              document.body.classList.toggle('light', !dark);
-            }
-            document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-            try {
-              if (settings.appearance === 'system') {
-                localStorage.removeItem('theme');
-              } else {
-                localStorage.setItem('theme', dark ? 'dark' : 'light');
-              }
-            } catch (e) {}
           }
 
           // --- Dot header centring -------------------------------------
@@ -1579,7 +1515,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             if (applying || !document.body) { return; }
             applying = true;
             try {
-              applyAppearance();
               applyLayout();
               // Dot centring is owned by the locked standalone
               // dotScript; the large script must not fight it.

@@ -65,6 +65,8 @@ check("CookieEntryView(" not in app_delegate + view_controller + settings,
       "no call to the missing CookieEntryView")
 check("DisplayMode.allCases" in settings, "settings exposes both display modes")
 check("centerDot" in view_controller, "Dot avatar/pill centring is installed")
+check("cgptCentered" in view_controller and "dotContainer" in view_controller,
+      "Dot pill container is pinned to the measured centre")
 check('max-w-"]{max-width' not in view_controller,
       "no broad max-width override that shifts the Dot header")
 check("WKWebsiteDataStore(forIdentifier:" in view_controller,

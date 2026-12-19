@@ -1027,16 +1027,38 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
           // --- Dot header centring -------------------------------------
           // In PC mode the Dot header is laid out for a wide desktop
-          // column, so on a phone the avatar and the "Dot" pill sit at
-          // the left edge. Move only those two elements to the centre
-          // with a transform; the chat column itself is untouched, so
-          // nothing else shifts or breaks.
+          // column, so on a phone the avatar and the "Dot" pill sit left
+          // of centre. A one-shot transform delta proved unreliable on
+          // device: the visible pill is a wide container around the Dot
+          // button, and React re-renders can drop inline transforms.
+          // Instead, pin the pill container and the avatar to the exact
+          // horizontal centre with fixed positioning, then verify the
+          // measured centre and correct any remaining offset. The chat
+          // column itself is untouched.
+          function dotContainer(el, maxWidth, maxHeight) {
+            var best = el;
+            var parent = el.parentElement;
+            var depth = 0;
+            while (parent && depth < 5) {
+              var rect = parent.getBoundingClientRect();
+              var text = (parent.textContent || '').trim();
+              if (rect.width > maxWidth || rect.height > maxHeight ||
+                  rect.top < -10 || text.length > 220) { break; }
+              if (rect.width >= best.getBoundingClientRect().width) {
+                best = parent;
+              }
+              parent = parent.parentElement;
+              depth += 1;
+            }
+            return best;
+          }
+
           function findDotPill() {
             if (cachedDotPill && cachedDotPill.isConnected) { return cachedDotPill; }
             cachedDotPill = null;
             cachedDotAvatar = null;
             var now = Date.now();
-            if (now - lastDotSearch < 2000) { return null; }
+            if (now - lastDotSearch < 500) { return null; }
             lastDotSearch = now;
             var candidates = document.querySelectorAll(
               'button, a, [role="button"]');
@@ -1046,11 +1068,14 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
               var text = (el.textContent || '').trim();
               if (!/^Dot\\s*[\\u203a>]?$/.test(text)) { return; }
               var rect = el.getBoundingClientRect();
-              if (rect.top > 220 || rect.width < 30 || rect.width > 200 ||
-                  rect.height < 18 || rect.height > 64) { return; }
+              if (rect.top > 240 || rect.width < 24 || rect.width > 220 ||
+                  rect.height < 16 || rect.height > 80) { return; }
               var area = rect.width * rect.height;
               if (area < bestArea) { bestArea = area; best = el; }
             });
+            if (best) {
+              best = dotContainer(best, window.innerWidth * 0.82, 130);
+            }
             cachedDotPill = best;
             return best;
           }
@@ -1068,45 +1093,72 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             Array.prototype.forEach.call(candidates, function (el) {
               if (pill.contains(el)) { return; }
               var rect = el.getBoundingClientRect();
-              if (rect.width < 20 || rect.width > 160 ||
-                  rect.height < 20 || rect.height > 160) { return; }
-              if (rect.bottom > pillRect.top + 24 || rect.top > 220) { return; }
+              if (rect.width < 24 || rect.width > 170 ||
+                  rect.height < 24 || rect.height > 170) { return; }
+              if (rect.top > 240 || rect.bottom < pillRect.top - 140) { return; }
               var centerX = rect.left + rect.width / 2;
-              var score = Math.abs(centerX - pillCenterX) +
+              if (Math.abs(centerX - pillCenterX) > 150) { return; }
+              var score = Math.abs(centerX - pillCenterX) * 2 +
                 Math.abs(pillRect.top - rect.bottom);
               if (score < bestScore) { bestScore = score; best = el; }
             });
+            if (best) {
+              best = dotContainer(best, 190, 190);
+            }
             cachedDotAvatar = best;
             return best;
+          }
+
+          function centerElement(el) {
+            if (!el) { return; }
+            var rect = el.getBoundingClientRect();
+            var centerX = rect.left + rect.width / 2;
+            var offset = window.innerWidth / 2 - centerX;
+            if (el.dataset.cgptCentered === '1' && Math.abs(offset) < 3) {
+              return;
+            }
+            if (el.dataset.cgptCentered !== '1') {
+              el.dataset.cgptTop = String(Math.max(0, rect.top));
+              el.dataset.cgptCorrection = '0';
+            }
+            el.style.position = 'fixed';
+            el.style.left = '50%';
+            el.style.top = el.dataset.cgptTop + 'px';
+            el.style.marginLeft = '0';
+            el.style.marginRight = '0';
+            el.style.zIndex = '60';
+            var correction = parseFloat(el.dataset.cgptCorrection || '0');
+            el.style.transform =
+              'translateX(calc(-50% + ' + correction.toFixed(1) + 'px))';
+            el.dataset.cgptCentered = '1';
+            // Verify on the next frame: a transformed ancestor makes
+            // fixed positioning relative to that ancestor, so measure
+            // the real centre and fold any residual offset in.
+            var verify = function () {
+              if (!el.isConnected) { return; }
+              var nowRect = el.getBoundingClientRect();
+              var residual = window.innerWidth / 2 -
+                (nowRect.left + nowRect.width / 2);
+              if (Math.abs(residual) >= 3) {
+                var next = parseFloat(el.dataset.cgptCorrection || '0') +
+                  residual;
+                el.dataset.cgptCorrection = String(next);
+                el.style.transform =
+                  'translateX(calc(-50% + ' + next.toFixed(1) + 'px))';
+              }
+            };
+            if (window.requestAnimationFrame) {
+              window.requestAnimationFrame(verify);
+            } else {
+              setTimeout(verify, 16);
+            }
           }
 
           function centerDot() {
             var pill = findDotPill();
             if (!pill) { return; }
-            var rect = pill.getBoundingClientRect();
-            var centerX = rect.left + rect.width / 2;
-            var delta = window.innerWidth / 2 - centerX;
-            if (Math.abs(delta) < 4) { return; }
-            var avatar = findDotAvatar(pill);
-            [pill, avatar].forEach(function (el) {
-              if (!el) { return; }
-              var previous = parseFloat(el.dataset.cgptCenterDelta || '0');
-              var total = previous + delta;
-              el.style.transform = 'translateX(' + total.toFixed(1) + 'px)';
-              el.style.transition = 'transform .25s ease';
-              el.style.position = 'relative';
-              el.style.zIndex = '6';
-              el.dataset.cgptCenterDelta = String(total);
-              var parent = el.parentElement;
-              var depth = 0;
-              while (parent && depth < 3) {
-                if (window.getComputedStyle(parent).overflowX === 'hidden') {
-                  parent.style.overflowX = 'visible';
-                }
-                parent = parent.parentElement;
-                depth += 1;
-              }
-            });
+            centerElement(pill);
+            centerElement(findDotAvatar(pill));
           }
 
           // --- Light mode: collapse older turns ------------------------

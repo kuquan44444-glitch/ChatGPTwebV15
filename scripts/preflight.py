@@ -77,6 +77,10 @@ check("__cgptDiagnose" in view_controller,
       "Dot diagnostic report is available in Settings")
 check("forMainFrameOnly: false" in view_controller,
       "page scripts inject into every frame, including Dot iframes")
+check("func dotScript()" in view_controller,
+      "standalone Dot centring script present (locked, device-verified)")
+check("func appearanceScript()" in view_controller,
+      "standalone appearance script present")
 check("showToast" in settings and "sectionHeader" in settings,
       "Settings confirms every change with a toast")
 check('max-w-"]{max-width' not in view_controller,
@@ -147,7 +151,7 @@ except Exception as error:  # noqa: BLE001 - report and fail the build
 
 with open(APP_DIR / "Info.plist", "rb") as handle:
     info = plistlib.load(handle)
-check(info.get("CFBundleShortVersionString") == "21.0", "Info.plist version is 21.0 (v21)")
+check(info.get("CFBundleShortVersionString") == "22.0", "Info.plist version is 22.0 (v22)")
 check("UILaunchStoryboardName" not in info,
       "Info.plist does not reference a missing launch storyboard")
 check("UILaunchScreen" in info, "Info.plist declares a generated launch screen")

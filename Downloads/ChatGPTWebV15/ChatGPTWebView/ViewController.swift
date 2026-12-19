@@ -677,8 +677,10 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         case .system:
             script = "try{localStorage.removeItem('theme');}catch(e){}"
         }
-        webView.evaluateJavaScript(script) { [weak self] _, _ in
-            self?.webView.reload()
+        webView.evaluateJavaScript(appearanceScript()) { [weak self] _, _ in
+            self?.webView.evaluateJavaScript(script) { [weak self] _, _ in
+                self?.webView.reload()
+            }
         }
     }
 
@@ -850,6 +852,20 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                 forMainFrameOnly: false
             )
         )
+        controller.addUserScript(
+            WKUserScript(
+                source: appearanceScript(),
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false
+            )
+        )
+        controller.addUserScript(
+            WKUserScript(
+                source: appearanceScript(),
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: false
+            )
+        )
     }
 
     /// Standalone Dot centring. Kept separate from the large page script:
@@ -1002,6 +1018,101 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             window.addEventListener('resize', schedule);
             apply();
             return 'ok';
+          } catch (e) {
+            return 'ERR:' + String(e && e.message ? e.message : e);
+          }
+        })();
+        """
+    }
+
+    /// Standalone appearance enforcement, separate from the large page
+    /// script (which throws in WebKit on device) and from the locked
+    /// Dot script. Runs at document start and end, on load finish and
+    /// on every Settings change, so light/dark reaches the chat itself
+    /// and not only the Settings sheet.
+    private func appearanceScript() -> String {
+        return """
+        (function () {
+          try {
+            var APPEARANCE = '\\(appearanceMode.rawValue)';
+            window.__cgptAppearance = APPEARANCE;
+            function apply() {
+              try {
+                var dark = APPEARANCE === 'dark' ||
+                  (APPEARANCE !== 'light' &&
+                   window.matchMedia &&
+                   window.matchMedia('(prefers-color-scheme: dark)')
+                     .matches);
+                try {
+                  if (APPEARANCE === 'dark' || APPEARANCE === 'light') {
+                    localStorage.setItem('theme', APPEARANCE);
+                  } else {
+                    localStorage.removeItem('theme');
+                  }
+                } catch (e) {}
+                var root = document.documentElement;
+                if (!root) { return; }
+                root.classList.toggle('dark', dark);
+                root.classList.toggle('light', !dark);
+                root.dataset.theme = dark ? 'dark' : 'light';
+                root.style.setProperty('color-scheme',
+                  dark ? 'dark' : 'light', 'important');
+                if (document.body) {
+                  document.body.classList.toggle('dark', dark);
+                  document.body.classList.toggle('light', !dark);
+                }
+                var style = document.getElementById('cgpt-appearance');
+                if (!style && document.head) {
+                  style = document.createElement('style');
+                  style.id = 'cgpt-appearance';
+                  document.head.appendChild(style);
+                }
+                if (style) {
+                  var css = dark
+                    ? ':root{--main-surface-primary:#212121!important;' +
+                      '--main-surface-secondary:#2f2f2f!important;' +
+                      '--main-surface-tertiary:#424242!important;' +
+                      '--sidebar-surface-primary:#171717!important;' +
+                      '--text-primary:#ececec!important;' +
+                      '--text-secondary:#b4b4b4!important;' +
+                      '--text-tertiary:#9b9b9b!important;' +
+                      '--message-surface:#2f2f2f!important;}' +
+                      'html,body,main{background-color:#212121!important;' +
+                      'color:#ececec!important;}'
+                    : ':root{--main-surface-primary:#ffffff!important;' +
+                      '--main-surface-secondary:#f4f4f4!important;' +
+                      '--main-surface-tertiary:#ececec!important;' +
+                      '--sidebar-surface-primary:#f9f9f9!important;' +
+                      '--text-primary:#0d0d0d!important;' +
+                      '--text-secondary:#5d5d5d!important;' +
+                      '--text-tertiary:#8e8e8e!important;' +
+                      '--message-surface:#f4f4f4!important;}' +
+                      'html,body,main{background-color:#ffffff!important;' +
+                      'color:#0d0d0d!important;}';
+                  if (style.textContent !== css) {
+                    style.textContent = css;
+                  }
+                }
+              } catch (e) {
+                window.__cgptAppearanceError =
+                  String(e && e.message ? e.message : e);
+              }
+            }
+            window.__cgptApplyAppearance = apply;
+            apply();
+            if (!window.__cgptAppearanceWatching && document.body) {
+              window.__cgptAppearanceWatching = true;
+              var timer = null;
+              new MutationObserver(function () {
+                if (timer) { return; }
+                timer = setTimeout(function () {
+                  timer = null;
+                  apply();
+                }, 400);
+              }).observe(document.documentElement,
+                { attributes: true, attributeFilter: ['class'] });
+            }
+            return 'ok:' + APPEARANCE;
           } catch (e) {
             return 'ERR:' + String(e && e.message ? e.message : e);
           }
@@ -1969,6 +2080,8 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         // directly. The script is idempotent via __cgptInstalled.
         webView.evaluateJavaScript(documentEndScript(), completionHandler: nil)
         webView.evaluateJavaScript(dotScript(), completionHandler: nil)
+        webView.evaluateJavaScript(appearanceScript(),
+                                   completionHandler: nil)
         restoreSavedStateIfNeeded()
     }
 

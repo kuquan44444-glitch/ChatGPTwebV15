@@ -1122,14 +1122,14 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                   // invert + multiply makes the frame transparent
                   // on light. A soft ellipse mask trims corners.
                   var css = 'iframe{background:transparent!important;'
-                    + '-webkit-mask-image:radial-gradient(ellipse 62% 58% '
+                    + '-webkit-mask-image:radial-gradient(ellipse 54% 48% '
                     + 'at 50% 46%,black 62%,transparent 78%);'
-                    + 'mask-image:radial-gradient(ellipse 62% 58% '
+                    + 'mask-image:radial-gradient(ellipse 54% 48% '
                     + 'at 50% 46%,black 62%,transparent 78%);}'
                     + (dark
-                      ? 'iframe{mix-blend-mode:screen;filter:none;}'
+                      ? 'iframe{mix-blend-mode:screen;filter:none;transform:scale(.84);transform-origin:50% 0;}'
                       : 'iframe{mix-blend-mode:multiply;'
-                        + 'filter:invert(1);}');
+                        + 'filter:invert(0.88);opacity:.92;}');
                   if (style.textContent !== css) {
                     style.textContent = css;
                   }
@@ -1166,6 +1166,24 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                         'important');
                       f.style.setProperty('top', '0', 'important');
                       f.style.setProperty('z-index', '9999',
+                        'important');
+                    }
+                  });
+                  var panels = document.querySelectorAll(
+                    '[role="dialog"],aside,div');
+                  Array.prototype.forEach.call(panels, function (el) {
+                    var r = el.getBoundingClientRect();
+                    var t = el.textContent || '';
+                    if (r.width > window.innerWidth && r.height > 300 &&
+                        t.indexOf('Hoạt động') !== -1 &&
+                        t.indexOf('Tệp') !== -1) {
+                      el.style.setProperty('width', '100vw',
+                        'important');
+                      el.style.setProperty('max-width', '100vw',
+                        'important');
+                      el.style.setProperty('left', '0', 'important');
+                      el.style.setProperty('right', '0', 'important');
+                      el.style.setProperty('transform', 'none',
                         'important');
                     }
                   });

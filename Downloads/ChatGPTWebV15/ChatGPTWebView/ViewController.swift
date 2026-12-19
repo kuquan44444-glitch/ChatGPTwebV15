@@ -1061,6 +1061,25 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                   document.body.classList.toggle('dark', dark);
                   document.body.classList.toggle('light', !dark);
                 }
+                // The Dot avatar is an orbit-renderer iframe with a
+                // black background; centred over a light chat it shows
+                // as a black square. Make that frame transparent so
+                // only the cloud shows, in both appearances.
+                var style = document.getElementById('cgpt-orbit');
+                if (!style && document.head) {
+                  style = document.createElement('style');
+                  style.id = 'cgpt-orbit';
+                  document.head.appendChild(style);
+                }
+                if (style) {
+                  var css = 'iframe{background:transparent!important;}';
+                  if (location.pathname.indexOf('orbit-renderer') !== -1) {
+                    css += 'html,body{background:transparent!important;}';
+                  }
+                  if (style.textContent !== css) {
+                    style.textContent = css;
+                  }
+                }
               } catch (e) {
                 window.__cgptAppearanceError =
                   String(e && e.message ? e.message : e);

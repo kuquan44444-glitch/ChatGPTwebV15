@@ -623,10 +623,17 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             },
             onDiagnose: { [weak self] completion in
                 guard let self = self else { completion(""); return }
-                self.webView.evaluateJavaScript(
-                    "window.__cgptDiagnose ? window.__cgptDiagnose() : 'no-diagnostic'"
-                ) { result, _ in
-                    completion(result as? String ?? "không đọc được")
+                let infoScript = "(function(){var f=[];try{for(var i=0;i<window.frames.length;i++){try{f.push(window.frames[i].location.href)}catch(e){f.push('cross-origin')}}}catch(e){}return 'url='+location.href+' ready='+document.readyState+' installed='+!!window.__cgptInstalled+' frames='+window.frames.length+' ['+f.join(' | ')+']';})()"
+                self.webView.evaluateJavaScript(infoScript) { info, _ in
+                    let header = info as? String ?? "no-info"
+                    self.webView.evaluateJavaScript(self.documentEndScript()) { _, _ in
+                        self.webView.evaluateJavaScript(
+                            "window.__cgptDiagnose ? window.__cgptDiagnose() : 'still-no-diagnostic'"
+                        ) { result, _ in
+                            completion(header + "\n" +
+                                (result as? String ?? "không đọc được"))
+                        }
+                    }
                 }
             }
         )
@@ -815,14 +822,14 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             WKUserScript(
                 source: documentStartScript(),
                 injectionTime: .atDocumentStart,
-                forMainFrameOnly: true
+                forMainFrameOnly: false
             )
         )
         controller.addUserScript(
             WKUserScript(
                 source: documentEndScript(),
                 injectionTime: .atDocumentEnd,
-                forMainFrameOnly: true
+                forMainFrameOnly: false
             )
         )
     }
@@ -1770,6 +1777,10 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             UserDefaults.standard.set(url, forKey: lastURLKey)
             UserDefaults.standard.set(url, forKey: DefaultsKey.lastURL)
         }
+        // Safety net: if the user script did not run in this document
+        // (observed on device as dark chat + no-diagnostic), inject it
+        // directly. The script is idempotent via __cgptInstalled.
+        webView.evaluateJavaScript(documentEndScript(), completionHandler: nil)
         restoreSavedStateIfNeeded()
     }
 

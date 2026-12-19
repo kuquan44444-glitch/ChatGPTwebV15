@@ -623,7 +623,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             },
             onDiagnose: { [weak self] completion in
                 guard let self = self else { completion(""); return }
-                let infoScript = "(function(){var f=[];try{for(var i=0;i<window.frames.length;i++){try{f.push(window.frames[i].location.href)}catch(e){f.push('cross-origin')}}}catch(e){}var cs='';try{cs=getComputedStyle(document.body).backgroundColor}catch(e){}var th='';try{th=localStorage.getItem('theme')}catch(e){}function bg(sel){try{var el=document.querySelector(sel);return el?getComputedStyle(el).backgroundColor:'none'}catch(e){return 'err'}}function btns(){var out=[];var ns=document.querySelectorAll('button,a');for(var i=0;i<ns.length&&out.length<12;i++){var r=ns[i].getBoundingClientRect();if(r.top<140&&r.width>0){out.push((ns[i].getAttribute('aria-label')||ns[i].textContent||'').trim().slice(0,20)+'@'+Math.round(r.left)+','+Math.round(r.top)+','+Math.round(r.width)+'x'+Math.round(r.height))}}return out.join(' | ')}return 'url='+location.href+' ready='+document.readyState+' installed='+!!window.__cgptInstalled+' frames='+window.frames.length+' ['+f.join(' | ')+'] appearance='+(window.__cgptAppearance||'none')+' htmlClass='+document.documentElement.className+' themeLS='+th+' bodyBg='+cs+' mainBg='+bg('main')+' formBg='+bg('form')+' composerBg='+bg('[contenteditable=true]')+' scripts=dot:'+!!window.__cgptDotInstalled+',big:'+!!window.__cgptInstalled+',app:'+(window.__cgptAppearance||'none')+' topBtns=['+btns()+']';})()"
+                let infoScript = "(function(){var f=[];try{for(var i=0;i<window.frames.length;i++){try{f.push(window.frames[i].location.href)}catch(e){f.push('cross-origin')}}}catch(e){}var cs='';try{cs=getComputedStyle(document.body).backgroundColor}catch(e){}var th='';try{th=localStorage.getItem('theme')}catch(e){}function bg(sel){try{var el=document.querySelector(sel);return el?getComputedStyle(el).backgroundColor:'none'}catch(e){return 'err'}}function centre(){try{var el=document.elementFromPoint(window.innerWidth/2,window.innerHeight/2);if(!el)return 'none';var cs=getComputedStyle(el);return el.tagName+'.'+String(el.className).slice(0,60)+' bg='+cs.backgroundColor+' color='+cs.color}catch(e){return 'err'}}function btns(){var out=[];var ns=document.querySelectorAll('button,a');for(var i=0;i<ns.length&&out.length<12;i++){var r=ns[i].getBoundingClientRect();if(r.top<140&&r.width>0){out.push((ns[i].getAttribute('aria-label')||ns[i].textContent||'').trim().slice(0,20)+'@'+Math.round(r.left)+','+Math.round(r.top)+','+Math.round(r.width)+'x'+Math.round(r.height))}}return out.join(' | ')}return 'url='+location.href+' ready='+document.readyState+' installed='+!!window.__cgptInstalled+' frames='+window.frames.length+' ['+f.join(' | ')+'] appearance='+(window.__cgptAppearance||'none')+' htmlClass='+document.documentElement.className+' themeLS='+th+' bodyBg='+cs+' mainBg='+bg('main')+' formBg='+bg('form')+' composerBg='+bg('[contenteditable=true]')+' scripts=dot:'+!!window.__cgptDotInstalled+',big:'+!!window.__cgptInstalled+',app:'+(window.__cgptAppearance||'none')+' centre='+centre()+' topBtns=['+btns()+']';})()"
                 self.webView.evaluateJavaScript(infoScript) { info, _ in
                     let header = info as? String ?? "no-info"
                     self.webView.evaluateJavaScript(self.dotScript()) { dotResult, _ in
@@ -1061,38 +1061,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                   document.body.classList.toggle('dark', dark);
                   document.body.classList.toggle('light', !dark);
                 }
-                var style = document.getElementById('cgpt-appearance');
-                if (!style && document.head) {
-                  style = document.createElement('style');
-                  style.id = 'cgpt-appearance';
-                  document.head.appendChild(style);
-                }
-                if (style) {
-                  var css = dark
-                    ? ':root{--main-surface-primary:#212121!important;' +
-                      '--main-surface-secondary:#2f2f2f!important;' +
-                      '--main-surface-tertiary:#424242!important;' +
-                      '--sidebar-surface-primary:#171717!important;' +
-                      '--text-primary:#ececec!important;' +
-                      '--text-secondary:#b4b4b4!important;' +
-                      '--text-tertiary:#9b9b9b!important;' +
-                      '--message-surface:#2f2f2f!important;}' +
-                      'html,body,main{background-color:#212121!important;' +
-                      'color:#ececec!important;}'
-                    : ':root{--main-surface-primary:#ffffff!important;' +
-                      '--main-surface-secondary:#f4f4f4!important;' +
-                      '--main-surface-tertiary:#ececec!important;' +
-                      '--sidebar-surface-primary:#f9f9f9!important;' +
-                      '--text-primary:#0d0d0d!important;' +
-                      '--text-secondary:#5d5d5d!important;' +
-                      '--text-tertiary:#8e8e8e!important;' +
-                      '--message-surface:#f4f4f4!important;}' +
-                      'html,body,main{background-color:#ffffff!important;' +
-                      'color:#0d0d0d!important;}';
-                  if (style.textContent !== css) {
-                    style.textContent = css;
-                  }
-                }
               } catch (e) {
                 window.__cgptAppearanceError =
                   String(e && e.message ? e.message : e);
@@ -1291,42 +1259,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
               + 'background:rgba(128,128,128,.14);color:inherit;'
               + 'font:500 14px -apple-system,system-ui,sans-serif;'
               + '-webkit-appearance:none;appearance:none;}';
-            if (!isDark()) {
-              // Force the light surfaces too: Dot can keep a black
-              // background from its own state even in light mode.
-              css += ''
-                + 'html:not(.dark){--main-surface-primary:#ffffff;'
-                + '--main-surface-secondary:#f4f4f4;'
-                + '--main-surface-tertiary:#ececec;'
-                + '--sidebar-surface-primary:#f9f9f9;'
-                + '--text-primary:#0d0d0d;--text-secondary:#5d5d5d;'
-                + '--text-tertiary:#8f8f8f;'
-                + '--border-light:rgba(0,0,0,.1);'
-                + '--border-medium:rgba(0,0,0,.15);'
-                + '--message-surface:#f4f4f4;}'
-                + 'html:not(.dark) body,html:not(.dark) main{'
-                + 'background:#ffffff!important;color:#0d0d0d;}'
-                + 'html:not(.dark) form{background:#f4f4f4!important;}';
-            }
-            if (isDark()) {
-              // Standard large-app dark palette: warm dark grey surfaces
-              // instead of pure black, soft white text. ChatGPT's own
-              // design tokens are remapped so bubbles, composer and
-              // panels stay consistent.
-              css += ''
-                + 'html.dark{--main-surface-primary:#212121;'
-                + '--main-surface-secondary:#2f2f2f;'
-                + '--main-surface-tertiary:#424242;'
-                + '--sidebar-surface-primary:#171717;'
-                + '--text-primary:#ececec;--text-secondary:#b4b4b4;'
-                + '--text-tertiary:#9b9b9b;'
-                + '--border-light:rgba(255,255,255,.1);'
-                + '--border-medium:rgba(255,255,255,.15);'
-                + '--message-surface:#2f2f2f;}'
-                + 'html.dark body,html.dark main{'
-                + 'background:#212121!important;color:#ececec;}'
-                + 'html.dark form{background:#2f2f2f!important;}';
-            }
             if (settings.light) {
               // Backdrop blur is the most expensive paint effect on a
               // 4 GB phone; flatten it and let off-screen turns skip

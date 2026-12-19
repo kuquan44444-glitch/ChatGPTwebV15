@@ -109,10 +109,9 @@ check("applyAppearanceToPageAndReload" in view_controller,
 check("prefers-color-scheme:dark" in view_controller
       and "localStorage.setItem('theme', APPEARANCE)" in view_controller,
       "appearance is enforced before page scripts read it")
-check("html:not(.dark) body" in view_controller,
-      "light surfaces are forced in light mode")
-check("#212121" in view_controller and "#2f2f2f" in view_controller,
-      "dark palette uses standard dark-grey surfaces")
+check("html:not(.dark) body" not in view_controller and
+      "--main-surface-primary:#212121" not in view_controller,
+      "no surface forcing that splits black/white patches")
 check("https://chatgpt.com/auth/login" in view_controller,
       "adding an account opens the ChatGPT login page")
 check("cgpt-show-older" in view_controller,
@@ -155,7 +154,7 @@ except Exception as error:  # noqa: BLE001 - report and fail the build
 
 with open(APP_DIR / "Info.plist", "rb") as handle:
     info = plistlib.load(handle)
-check(info.get("CFBundleShortVersionString") == "24.0", "Info.plist version is 24.0 (v24)")
+check(info.get("CFBundleShortVersionString") == "25.0", "Info.plist version is 25.0 (v25)")
 check("UILaunchStoryboardName" not in info,
       "Info.plist does not reference a missing launch storyboard")
 check("UILaunchScreen" in info, "Info.plist declares a generated launch screen")

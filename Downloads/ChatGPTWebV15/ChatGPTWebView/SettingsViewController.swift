@@ -28,6 +28,7 @@ struct SettingsCallbacks {
     var onClearSessionCookie: () -> Void
     var onReload: () -> Void
     var onHome: () -> Void
+    var onDiagnose: (@escaping (String) -> Void) -> Void
 }
 
 /// Settings sheet reached from the floating gear button. Native UI, so it
@@ -236,6 +237,9 @@ final class SettingsViewController: UIViewController {
         )
         stack.addArrangedSubview(
             actionButton(title: "Về trang chủ ChatGPT", filled: false, action: #selector(homeTapped))
+        )
+        stack.addArrangedSubview(
+            actionButton(title: "Chẩn đoán giao diện Dot", filled: false, action: #selector(diagnoseTapped))
         )
 
         let version = Bundle.main.object(
@@ -574,6 +578,22 @@ final class SettingsViewController: UIViewController {
     @objc private func homeTapped() {
         callbacks.onHome()
         dismiss(animated: true)
+    }
+
+    @objc private func diagnoseTapped() {
+        callbacks.onDiagnose { [weak self] report in
+            guard let self = self else { return }
+            let alert = UIAlertController(
+                title: "Chẩn đoán Dot",
+                message: report,
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: "Sao chép", style: .default) { _ in
+                UIPasteboard.general.string = report
+            })
+            alert.addAction(UIAlertAction(title: "Đóng", style: .cancel))
+            self.present(alert, animated: true)
+        }
     }
 
     @objc private func closeTapped() {

@@ -620,6 +620,14 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             },
             onHome: { [weak self] in
                 self?.loadChatGPT()
+            },
+            onDiagnose: { [weak self] completion in
+                guard let self = self else { completion(""); return }
+                self.webView.evaluateJavaScript(
+                    "window.__cgptDiagnose ? window.__cgptDiagnose() : 'no-diagnostic'"
+                ) { result, _ in
+                    completion(result as? String ?? "không đọc được")
+                }
             }
         )
         let settings = SettingsViewController(state: state, callbacks: callbacks)
@@ -1150,13 +1158,23 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             Array.prototype.forEach.call(candidates, function (el) {
               if (pill.contains(el)) { return; }
               var rect = el.getBoundingClientRect();
-              if (rect.width < 24 || rect.width > 170 ||
-                  rect.height < 24 || rect.height > 170) { return; }
+              // Header action icons (call/customise/more) are ~24px
+              // svgs sitting near the centre; scoring by distance alone
+              // picked one of them as the "avatar" and pinned it to the
+              // middle. The real Dot avatar is a large cloud, so require
+              // a big element and never an icon inside a labelled button.
+              if (rect.width < 40 || rect.width > 170 ||
+                  rect.height < 40 || rect.height > 170) { return; }
+              var hostButton = el.closest ? el.closest('button, a') : null;
+              if (hostButton &&
+                  (hostButton.getAttribute('aria-label') || '').length > 0) {
+                return;
+              }
               if (rect.top > 240 || rect.bottom < pillRect.top - 140) { return; }
               var centerX = rect.left + rect.width / 2;
               if (Math.abs(centerX - pillCenterX) > 300) { return; }
               var score = Math.abs(centerX - pillCenterX) * 2 +
-                Math.abs(pillRect.top - rect.bottom);
+                Math.abs(pillRect.top - rect.bottom) - rect.width;
               if (score < bestScore) { bestScore = score; best = el; }
             });
             if (best) {
@@ -1242,6 +1260,39 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             });
             return open;
           }
+
+          window.__cgptDiagnose = function () {
+            function describe(el) {
+              if (!el) { return 'none'; }
+              var r = el.getBoundingClientRect();
+              return el.tagName + ' class=' +
+                String(el.className && el.className.baseVal !== undefined
+                  ? el.className.baseVal : el.className).slice(0, 80) +
+                ' rect=' + [r.left, r.top, r.width, r.height]
+                  .map(function (v) { return Math.round(v); }).join(',') +
+                ' centered=' + (el.dataset.cgptCentered || 'no');
+            }
+            var lines = [
+              'innerWidth=' + window.innerWidth,
+              'panelOpen=' + overlayPanelOpen(),
+              'pill: ' + describe(cachedDotPill),
+              'avatar: ' + describe(cachedDotAvatar)
+            ];
+            var buttons = document.querySelectorAll('button, a');
+            var shown = 0;
+            Array.prototype.forEach.call(buttons, function (el) {
+              if (shown >= 14) { return; }
+              var r = el.getBoundingClientRect();
+              if (r.top > 140 || r.width === 0) { return; }
+              lines.push('btn [' +
+                (el.getAttribute('aria-label') || el.textContent || '')
+                  .trim().slice(0, 30) + '] rect=' +
+                [r.left, r.top, r.width, r.height]
+                  .map(function (v) { return Math.round(v); }).join(','));
+              shown += 1;
+            });
+            return lines.join('\n');
+          };
 
           function centerDot() {
             // While the activity/files panel is open, Dot must return

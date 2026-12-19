@@ -1,0 +1,55 @@
+workflows:
+  chatgptwebv15-ios-ipa-unsigned:
+    name: ChatGPTWebV15 - iOS IPA unsigned (ESign)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    triggering:
+      events: []
+    environment:
+      xcode: latest
+      vars:
+        PROJECT_PATH: "Downloads/ChatGPTWebV15/ChatGPTWebV15.xcodeproj"
+        TARGET_NAME: "ChatGPTWebV15"
+    scripts:
+      - name: Preflight source and config
+        script: |
+          set -euo pipefail
+          python3 scripts/preflight.py
+          xcodebuild -version
+          xcodebuild -list -project "$PROJECT_PATH"
+      - name: Build unsigned app
+        script: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild \
+            -project "$PROJECT_PATH" \
+            -target "$TARGET_NAME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$CM_BUILD_DIR/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            SUPPORTED_PLATFORMS="iphoneos iphonesimulator" \
+            TARGETED_DEVICE_FAMILY="1,2" \
+            build \
+            | tee build/xcodebuild.log
+      - name: Package unsigned IPA for ESign
+        script: |
+          set -euo pipefail
+          APP="$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -print -quit)"
+          test -n "$APP"
+          test -f "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          rm -rf build/Payload artifacts
+          mkdir -p build/Payload artifacts
+          cp -R "$APP" build/Payload/
+          (cd build && zip -qry ../artifacts/ChatGPTWebV15-unsigned.ipa Payload)
+          ls -lh artifacts/ChatGPTWebV15-unsigned.ipa
+          unzip -l artifacts/ChatGPTWebV15-unsigned.ipa > build/ipa-contents.txt
+          head -30 build/ipa-contents.txt
+    artifacts:
+      - artifacts/ChatGPTWebV15-unsigned.ipa
+      - build/xcodebuild.log

@@ -1,62 +1,54 @@
 # ChatGPTWebV15
-[![Download v1.0.0](https://img.shields.io/badge/download-v1.0.0-blue)](https://github.com/Akuma1tko/ChatGPTwebV15/releases/tag/v1.0.0)
 
+Ứng dụng iOS 15+ mở ChatGPT trên web trong WKWebView, có nút cài đặt nổi và
+hai chế độ hiển thị **Mobile** / **PC**.
 
-A standalone iOS 15 wrapper for ChatGPT, featuring a manual cookie-injection login fix and a modern multi-account floating button UI.
+## Tính năng
 
----
+- **Không bị che bởi tai thỏ:** trang web nằm trọn trong vùng an toàn
+  (safe area), thanh menu trên cùng của ChatGPT nằm dưới tai thỏ / Dynamic
+  Island và bấm được bình thường.
+- **Nút cài đặt nổi:** nút bánh răng luôn rõ, không tự mờ, kéo thả được và
+  luôn bị giữ trong vùng an toàn kể cả khi xoay máy.
+- **Chế độ Mobile:** nhận diện iPhone như Safari trên điện thoại, giao diện
+  mobile gốc của ChatGPT.
+- **Chế độ PC:** giả lập trình duyệt Mac (user agent desktop, nền tảng
+  macOS, chuột hover/fine-pointer) để ChatGPT hiển thị và cho phép các chức
+  năng của web PC, nhưng khung hiển thị vẫn giữ chiều rộng điện thoại và bố
+  cục một cột như mobile. Tính năng nào bị ChatGPT khóa theo chiều rộng màn
+  hình thật thì vẫn có thể không hiện ở chế độ này.
+- **Đăng nhập:** đăng nhập trực tiếp trên trang, hoặc dán session token
+  `__Secure-next-auth.session-token` trong Cài đặt nếu trang đăng nhập bị
+  lỗi. Token chỉ lưu trên máy, không gửi cho người khác.
+- Sidebar mặc định đóng, hỗ trợ micro/camera/thư viện ảnh khi ChatGPT yêu
+  cầu, liên kết ngoài mở bằng Safari.
 
-## 🚀 Features
+Chế độ mặc định là **PC** như hành vi bản cũ; đổi trong nút bánh răng →
+**Cài đặt** → **Chế độ hiển thị**. Lựa chọn được lưu lại cho lần mở sau.
 
-- **Manual login** via `__Secure-next-auth.session-token`  
-- **Multi-account support** (add, rename, delete)  
-- **Floating draggable button** (44×44, white background, subtle shadow)  
-- **Modern bottom-sheet account manager** (inset-grouped style)  
-- **“No account”** option to log out and start fresh  
-- **Idle fade**: button fades to 30% after 5 s of inactivity  
-- **Full-screen WebView**, portrait & landscape support  
+## Build bằng Codemagic (IPA chưa ký, ký bằng ESign)
 
----
+1. Codemagic → **Add application** → GitHub → repo
+   `kuquan44444-glitch/ChatGPTwebV15`.
+2. **Start new build** → Branch `main` → Workflow
+   **ChatGPTWebV15 - iOS IPA unsigned (ESign)**.
+3. Tải artifact `ChatGPTWebV15-unsigned.ipa`, ký bằng ESign rồi cài.
 
-## 📦 Installation
-  
-**Sideload** via AltStore, TrollStore, Cydia Impactor, etc.  
+IPA chưa ký không cài trực tiếp được; phải ký trước khi cài.
 
----
+## Cấu trúc
 
+- `Downloads/ChatGPTWebV15/ChatGPTWebV15.xcodeproj` — project Xcode
+  (target `ChatGPTWebV15`, iOS 15.1+).
+- `Downloads/ChatGPTWebV15/ChatGPTWebView/ViewController.swift` — WebView,
+  safe area, nút cài đặt nổi, chế độ Mobile/PC, session cookie.
+- `Downloads/ChatGPTWebV15/ChatGPTWebView/SettingsViewController.swift` —
+  màn hình Cài đặt.
+- `codemagic.yaml` — cấu hình build IPA chưa ký.
+- `scripts/preflight.py` — kiểm tra nhanh source/config trước khi build.
 
-## 🔑 First-Time Login
+## Lưu ý
 
-1. On your desktop Chrome, go to **https://chatgpt.com** (or `https://chat.openai.com`) and sign in.  
-2. Click the **⋮** menu in the top-right → **More tools** → **Developer tools**  
-   *(or press **Ctrl + Shift + I** on Windows/Linux, **⌘ + Option + I** on Mac)*  
-3. In DevTools, switch to the **Application** tab → **Storage** → **Cookies** → **chatgpt.com**  
-4. Find **`__Secure-next-auth.session-token`**, double-click its **Value**, press **⌘ +A** (Select All) then **⌘ +C** (Copy).  
-5. On your iOS 15 device, open **ChatGPTWebV15**, tap the floating button → **Add new…**, paste the token → **Save**.  
-
-Your session will load immediately in the WebView.  
-
-
----
-
-## 🔄 Switching & Managing Accounts
-
-- **Tap** the floating app-icon button to open the account sheet.  
-- **No account** → wipes cookies and shows the logged-out page.  
-- **Add new…** → name + paste a new token.  
-- **Tap an existing account** → instantly reloads with that session.  
-- **Swipe left** on any account in the sheet to **Rename** or **Delete**.  
-
-Changes are saved in Keychain; your **last selected** account is loaded automatically on app launch.
-
----
-
-## 🙏 Shout-Outs
-
-Huge thanks to the community members who helped shape this:
-
-- **WhatTheOnEarth**  
-- **colorzpe**  
-- **No_Count2837**  
-
-Your feedback and testing made this for everyone on iOS 15. Enjoy!  
+Dự án không dùng API của OpenAI, chỉ mở trang ChatGPT như trình duyệt.
+Session token hết hạn theo thời gian; khi bị đăng xuất, lấy token mới và dán
+lại trong Cài đặt.

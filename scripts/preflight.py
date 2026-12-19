@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Fail fast on Codemagic if the source tree is incomplete or inconsistent.
+
+Standard library only, so it runs before any tool installation.
+"""
+
+import json
+import plistlib
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PROJECT_DIR = ROOT / "Downloads" / "ChatGPTWebV15"
+APP_DIR = PROJECT_DIR / "ChatGPTWebView"
+
+REQUIRED_FILES = [
+    ROOT / "codemagic.yaml",
+    PROJECT_DIR / "AppDelegate.swift",
+    PROJECT_DIR / "ChatGPTWebV15.xcodeproj" / "project.pbxproj",
+    APP_DIR / "ViewController.swift",
+    APP_DIR / "SettingsViewController.swift",
+    APP_DIR / "Info.plist",
+    APP_DIR / "ChatGPTWebView.entitlements",
+    APP_DIR / "Assets.xcassets" / "AppIcon.appiconset" / "Contents.json",
+    APP_DIR / "Assets.xcassets" / "AccentColor.colorset" / "Contents.json",
+]
+
+errors = []
+
+
+def check(condition, message):
+    if condition:
+        print("ok -", message)
+    else:
+        errors.append(message)
+        print("FAIL -", message)
+
+
+for path in REQUIRED_FILES:
+    check(path.is_file(), "exists: %s" % path.relative_to(ROOT))
+
+view_controller = (APP_DIR / "ViewController.swift").read_text(encoding="utf-8")
+settings = (APP_DIR / "SettingsViewController.swift").read_text(encoding="utf-8")
+app_delegate = (PROJECT_DIR / "AppDelegate.swift").read_text(encoding="utf-8")
+project = (PROJECT_DIR / "ChatGPTWebV15.xcodeproj" / "project.pbxproj").read_text(
+    encoding="utf-8"
+)
+codemagic = (ROOT / "codemagic.yaml").read_text(encoding="utf-8")
+
+check("safeAreaLayoutGuide" in view_controller, "web view is pinned to the safe area")
+check("case mobile" in view_controller, "Mobile display mode exists")
+check("case pc" in view_controller, "PC display mode exists")
+check("Macintosh" in view_controller, "PC mode uses a Mac user agent")
+check("preferredContentMode = .mobile" in view_controller,
+      "viewport stays phone-width for the mobile layout")
+check("settingsButton.alpha = 1" in view_controller,
+      "settings button does not idle-fade")
+check("CookieEntryView(" not in app_delegate + view_controller + settings,
+      "no call to the missing CookieEntryView")
+check("DisplayMode.allCases" in settings, "settings exposes both display modes")
+check("ChatGPTWebView" in project and "PBXFileSystemSynchronizedRootGroup" in project,
+      "app sources are a synchronized group in the Xcode project")
+check("ChatGPTWebV15 - iOS IPA unsigned (ESign)" in codemagic,
+      "Codemagic workflow name is present")
+check("artifacts/ChatGPTWebV15-unsigned.ipa" in codemagic,
+      "Codemagic artifact path is present")
+
+with open(APP_DIR / "Info.plist", "rb") as handle:
+    info = plistlib.load(handle)
+check(info.get("CFBundleShortVersionString") == "1.1", "Info.plist version is 1.1")
+check("UILaunchStoryboardName" not in info,
+      "Info.plist does not reference a missing launch storyboard")
+check("UILaunchScreen" in info, "Info.plist declares a generated launch screen")
+
+with open(APP_DIR / "ChatGPTWebView.entitlements", "rb") as handle:
+    entitlements = plistlib.load(handle)
+check("com.apple.security.app-sandbox" not in entitlements,
+      "no macOS sandbox entitlement on the iOS app")
+
+for relative in [
+    "Assets.xcassets/Contents.json",
+    "Assets.xcassets/AccentColor.colorset/Contents.json",
+]:
+    try:
+        json.loads((APP_DIR / relative).read_text(encoding="utf-8"))
+        check(True, "valid JSON: %s" % relative)
+    except Exception as error:  # noqa: BLE001 - report and fail the build
+        check(False, "valid JSON: %s (%s)" % (relative, error))
+
+if errors:
+    print("\nPreflight failed with %d error(s)." % len(errors))
+    sys.exit(1)
+print("\nPreflight passed.")

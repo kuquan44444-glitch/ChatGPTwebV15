@@ -626,17 +626,24 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                 let infoScript = "(function(){var f=[];try{for(var i=0;i<window.frames.length;i++){try{f.push(window.frames[i].location.href)}catch(e){f.push('cross-origin')}}}catch(e){}return 'url='+location.href+' ready='+document.readyState+' installed='+!!window.__cgptInstalled+' frames='+window.frames.length+' ['+f.join(' | ')+']';})()"
                 self.webView.evaluateJavaScript(infoScript) { info, _ in
                     let header = info as? String ?? "no-info"
-                    self.webView.evaluateJavaScript(self.documentEndScript()) { _, injectError in
-                        let injectNote = injectError.map {
+                    self.webView.evaluateJavaScript(self.dotScript()) { dotResult, _ in
+                      let dotNote = "dotStatus=" +
+                        ((dotResult as? String) ?? "none") + "\n"
+                      self.webView.evaluateJavaScript(self.documentEndScript()) { injectResult, injectError in
+                        var injectNote = injectError.map {
                             "injectError=" + $0.localizedDescription + "\n"
                         } ?? ""
+                        if let status = injectResult as? String {
+                            injectNote += "injectStatus=" + status + "\n"
+                        }
 
                         self.webView.evaluateJavaScript(
                             "window.__cgptDiagnose ? window.__cgptDiagnose() : 'still-no-diagnostic'"
                         ) { result, _ in
-                            completion(header + "\n" + injectNote +
+                            completion(header + "\n" + dotNote + injectNote +
                                 (result as? String ?? "không đọc được"))
                         }
+                      }
                     }
                 }
             }
@@ -836,6 +843,170 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                 forMainFrameOnly: false
             )
         )
+        controller.addUserScript(
+            WKUserScript(
+                source: dotScript(),
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: false
+            )
+        )
+    }
+
+    /// Standalone Dot centring. Kept separate from the large page script:
+    /// on device the large script throws in WebKit before defining its
+    /// diagnostic, which also blocked Dot centring. This small script
+    /// has no dependencies and reports its own status.
+    private func dotScript() -> String {
+        return """
+        (function () {
+          try {
+            if (window.__cgptDotInstalled) {
+              if (window.__cgptDotApply) { window.__cgptDotApply(); }
+              return 'already';
+            }
+            window.__cgptDotInstalled = true;
+            var pill = null;
+            var avatar = null;
+            function rect(el) { return el.getBoundingClientRect(); }
+            function panelOpen() {
+              var nodes = document.querySelectorAll(
+                '[role="dialog"], aside');
+              for (var i = 0; i < nodes.length; i++) {
+                var r = rect(nodes[i]);
+                if (r.width >= 200 && r.height >= 200 &&
+                    r.left < window.innerWidth && r.right > 0) {
+                  var t = nodes[i].textContent || '';
+                  if (t.indexOf('Hoạt động') !== -1 ||
+                      t.indexOf('Tệp') !== -1) { return true; }
+                }
+              }
+              return false;
+            }
+            function container(el, maxW, maxH) {
+              var best = el;
+              var node = el.parentElement;
+              var depth = 0;
+              while (node && depth < 4) {
+                var r = rect(node);
+                if (r.width > maxW || r.height > maxH) { break; }
+                var controls = node.querySelectorAll('button, a').length;
+                if (controls > 2) { break; }
+                best = node;
+                node = node.parentElement;
+                depth += 1;
+              }
+              return best;
+            }
+            function findPill() {
+              if (pill && pill.isConnected) { return pill; }
+              var nodes = document.querySelectorAll(
+                'button, a, span, div');
+              for (var i = 0; i < nodes.length; i++) {
+                var el = nodes[i];
+                if (el.children.length > 2) { continue; }
+                var text = (el.textContent || '').trim();
+                if (!/^Dot\\s*[\\u203a>]?$/.test(text)) { continue; }
+                var r = rect(el);
+                if (r.top > 220 || r.width < 30 || r.width > 220 ||
+                    r.height < 20 || r.height > 80) { continue; }
+                pill = container(el, 240, 90);
+                return pill;
+              }
+              return null;
+            }
+            function findAvatar(p) {
+              if (avatar && avatar.isConnected) { return avatar; }
+              var pr = rect(p);
+              var nodes = document.querySelectorAll(
+                'img, svg, canvas, video, [class*="avatar" i]');
+              var best = null;
+              var bestScore = 1e9;
+              for (var i = 0; i < nodes.length; i++) {
+                var el = nodes[i];
+                var r = rect(el);
+                if (r.width < 40 || r.height < 40 || r.width > 140 ||
+                    r.height > 140 || r.top > 260) { continue; }
+                var btn = el.closest ? el.closest('button, a') : null;
+                if (btn && btn.getAttribute('aria-label')) { continue; }
+                var score = Math.abs((r.top + r.height / 2) -
+                  (pr.top + pr.height / 2)) * 3 +
+                  Math.abs(r.left - pr.left) - r.width;
+                if (score < bestScore) { bestScore = score; best = el; }
+              }
+              if (best) { avatar = container(best, 160, 160); }
+              return avatar;
+            }
+            function pin(el) {
+              if (!el) { return; }
+              var r = rect(el);
+              if (r.width === 0) { return; }
+              var top = el.dataset.cgptDotTop;
+              if (!top) {
+                top = String(Math.round(r.top));
+                el.dataset.cgptDotTop = top;
+              }
+              el.style.setProperty('position', 'fixed', 'important');
+              el.style.setProperty('left',
+                'calc(50% - ' + (r.width / 2) + 'px)', 'important');
+              el.style.setProperty('top', top + 'px', 'important');
+              el.style.setProperty('transform', 'none', 'important');
+              el.style.setProperty('z-index', '9999', 'important');
+              el.dataset.cgptCentered = '1';
+            }
+            function unpin(el) {
+              if (!el) { return; }
+              ['position', 'left', 'top', 'transform', 'z-index']
+                .forEach(function (k) { el.style.removeProperty(k); });
+              delete el.dataset.cgptCentered;
+              delete el.dataset.cgptDotTop;
+            }
+            function apply() {
+              try {
+                if (panelOpen()) { unpin(pill); unpin(avatar); return; }
+                var p = findPill();
+                if (!p) { return; }
+                pin(p);
+                pin(findAvatar(p));
+              } catch (e) {
+                window.__cgptDotError =
+                  String(e && e.message ? e.message : e);
+              }
+            }
+            window.__cgptDotApply = apply;
+            window.__cgptDiagnose = function () {
+              function describe(el) {
+                if (!el) { return 'none'; }
+                var r = rect(el);
+                return el.tagName + ' rect=' +
+                  [r.left, r.top, r.width, r.height]
+                    .map(function (v) { return Math.round(v); })
+                    .join(',') + ' centered=' +
+                  (el.dataset.cgptCentered || 'no');
+              }
+              return 'innerWidth=' + window.innerWidth +
+                '\\ndotError=' + (window.__cgptDotError || 'none') +
+                '\\npanelOpen=' + panelOpen() +
+                '\\npill: ' + describe(pill) +
+                '\\navatar: ' + describe(avatar);
+            };
+            var timer = null;
+            function schedule() {
+              if (timer) { return; }
+              timer = setTimeout(function () { timer = null; apply(); },
+                300);
+            }
+            if (document.body) {
+              new MutationObserver(schedule).observe(document.body,
+                { childList: true, subtree: true });
+            }
+            window.addEventListener('resize', schedule);
+            apply();
+            return 'ok';
+          } catch (e) {
+            return 'ERR:' + String(e && e.message ? e.message : e);
+          }
+        })();
+        """
     }
 
     private func documentStartScript() -> String {
@@ -948,6 +1119,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     private func documentEndScript() -> String {
         return """
         (function () {
+         try {
           if (window.__cgptInstalled) {
             if (window.__cgptApplySettings) {
               window.__cgptApplySettings(\(pageSettingsJSON()));
@@ -1563,6 +1735,10 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             observer.observe(document.body, { childList: true, subtree: true });
           }
           applyAll();
+         } catch (e) {
+          window.__cgptError = String(e && e.message ? e.message : e);
+         }
+         return window.__cgptError || 'ok';
         })();
         """
     }
@@ -1792,6 +1968,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         // (observed on device as dark chat + no-diagnostic), inject it
         // directly. The script is idempotent via __cgptInstalled.
         webView.evaluateJavaScript(documentEndScript(), completionHandler: nil)
+        webView.evaluateJavaScript(dotScript(), completionHandler: nil)
         restoreSavedStateIfNeeded()
     }
 

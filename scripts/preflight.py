@@ -78,10 +78,22 @@ check("beginBackgroundTask" in view_controller,
 check("WKWebsiteDataTypeDiskCache" in view_controller
       and "WKWebsiteDataTypeCookies" not in view_controller,
       "cache clear keeps cookies/login")
-check("AppearanceMode.allCases" in settings and "ChatTheme.allCases" in settings,
-      "settings exposes appearance and chat themes")
+check("AppearanceMode.allCases" in settings,
+      "settings exposes light/dark appearance")
+check("ChatTheme" not in settings and "ChatTheme" not in view_controller,
+      "chat background theme feature is removed")
+check("applyAppearanceToPageAndReload" in view_controller,
+      "appearance change reloads the page into the chosen mode")
+check("#212121" in view_controller and "#2f2f2f" in view_controller,
+      "dark palette uses standard dark-grey surfaces")
+check("https://chatgpt.com/auth/login" in view_controller,
+      "adding an account opens the ChatGPT login page")
 check("cgpt-show-older" in view_controller,
       "light mode can reveal collapsed older turns")
+check("draftTextKey" in view_controller and "scrollYKey" in view_controller,
+      "draft and scroll state are kept per account")
+check("for account in accounts" in view_controller,
+      "cache clear covers every account it measures")
 check("ChatGPTWebView" in project and "PBXFileSystemSynchronizedRootGroup" in project,
       "app sources are a synchronized group in the Xcode project")
 check("ChatGPTWebV15 - iOS IPA unsigned (ESign)" in codemagic,
@@ -116,7 +128,7 @@ except Exception as error:  # noqa: BLE001 - report and fail the build
 
 with open(APP_DIR / "Info.plist", "rb") as handle:
     info = plistlib.load(handle)
-check(info.get("CFBundleShortVersionString") == "1.2", "Info.plist version is 1.2")
+check(info.get("CFBundleShortVersionString") == "1.3", "Info.plist version is 1.3")
 check("UILaunchStoryboardName" not in info,
       "Info.plist does not reference a missing launch storyboard")
 check("UILaunchScreen" in info, "Info.plist declares a generated launch screen")

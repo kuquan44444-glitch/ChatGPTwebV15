@@ -64,44 +64,6 @@ enum AppearanceMode: String, CaseIterable {
     }
 }
 
-enum ChatTheme: String, CaseIterable {
-    case `default`
-    case mint
-    case sky
-    case rose
-    case sand
-
-    var title: String {
-        switch self {
-        case .default: return "Mặc định"
-        case .mint: return "Xanh bạc hà"
-        case .sky: return "Xanh trời"
-        case .rose: return "Hồng nhạt"
-        case .sand: return "Cát ấm"
-        }
-    }
-
-    /// CSS background applied to the page behind the chat column.
-    var backgroundCSS: String {
-        switch self {
-        case .default: return ""
-        case .mint: return "linear-gradient(180deg,#eefaf3 0%,#dcf3e6 100%)"
-        case .sky: return "linear-gradient(180deg,#eef5ff 0%,#dbeafe 100%)"
-        case .rose: return "linear-gradient(180deg,#fff5f7 0%,#ffe4ea 100%)"
-        case .sand: return "linear-gradient(180deg,#fdf8ec 0%,#f7ead0 100%)"
-        }
-    }
-
-    var swatchColor: UIColor {
-        switch self {
-        case .default: return .systemGray4
-        case .mint: return UIColor(red: 0.62, green: 0.90, blue: 0.74, alpha: 1)
-        case .sky: return UIColor(red: 0.58, green: 0.78, blue: 1.00, alpha: 1)
-        case .rose: return UIColor(red: 1.00, green: 0.72, blue: 0.80, alpha: 1)
-        case .sand: return UIColor(red: 0.95, green: 0.85, blue: 0.62, alpha: 1)
-        }
-    }
-}
 
 /// One signed-in identity. Each account gets its own website data store
 /// (cookies, local storage, cache) so switching accounts never signs the
@@ -119,7 +81,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         static let sessionCookie = "sessionCookie"
         static let displayMode = "displayMode"
         static let appearanceMode = "appearanceMode"
-        static let chatTheme = "chatTheme"
         static let lightMode = "lightMode"
         static let visibleTurns = "visibleTurns"
         static let keepConnection = "keepConnection"
@@ -167,13 +128,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         set { UserDefaults.standard.set(newValue.rawValue, forKey: DefaultsKey.appearanceMode) }
     }
 
-    private var chatTheme: ChatTheme {
-        get {
-            let raw = UserDefaults.standard.string(forKey: DefaultsKey.chatTheme) ?? ""
-            return ChatTheme(rawValue: raw) ?? .default
-        }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: DefaultsKey.chatTheme) }
-    }
 
     private var lightModeEnabled: Bool {
         get {
@@ -240,6 +194,22 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
     private var lastURLKey: String {
         DefaultsKey.lastURL + "." + currentAccountID
+    }
+
+    private var draftTextKey: String {
+        DefaultsKey.draftText + "." + currentAccountID
+    }
+
+    private var draftURLKey: String {
+        DefaultsKey.draftURL + "." + currentAccountID
+    }
+
+    private var scrollYKey: String {
+        DefaultsKey.scrollY + "." + currentAccountID
+    }
+
+    private var scrollURLKey: String {
+        DefaultsKey.scrollURL + "." + currentAccountID
     }
 
     private func dataStore(for account: AccountProfile) -> WKWebsiteDataStore {
@@ -364,6 +334,10 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     private func savePageState() {
         guard webView != nil else { return }
         let key = lastURLKey
+        let draftKey = draftTextKey
+        let draftPageKey = draftURLKey
+        let scrollKey = scrollYKey
+        let scrollPageKey = scrollURLKey
         if let url = webView.url?.absoluteString {
             UserDefaults.standard.set(url, forKey: key)
             UserDefaults.standard.set(url, forKey: DefaultsKey.lastURL)
@@ -378,12 +352,12 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                 defaults.set(url, forKey: DefaultsKey.lastURL)
             }
             if let draft = dict["draft"] as? String {
-                defaults.set(draft, forKey: DefaultsKey.draftText)
-                defaults.set(dict["url"] as? String, forKey: DefaultsKey.draftURL)
+                defaults.set(draft, forKey: draftKey)
+                defaults.set(dict["url"] as? String, forKey: draftPageKey)
             }
             if let scrollY = dict["scrollY"] as? Double {
-                defaults.set(scrollY, forKey: DefaultsKey.scrollY)
-                defaults.set(dict["url"] as? String, forKey: DefaultsKey.scrollURL)
+                defaults.set(scrollY, forKey: scrollKey)
+                defaults.set(dict["url"] as? String, forKey: scrollPageKey)
             }
         }
     }
@@ -439,7 +413,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         ])
     }
 
-    private func recreateWebViewForCurrentAccount(saveState: Bool = true) {
+    private func recreateWebViewForCurrentAccount(saveState: Bool = true, openLogin: Bool = false) {
         if saveState { savePageState() }
         let oldWebView = webView
         webView = makeWebView(store: dataStore(for: currentAccount))
@@ -452,7 +426,12 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         didRestoreSavedState = false
         applyDisplayMode(reload: false)
         injectSessionCookie { [weak self] in
-            self?.loadChatGPT()
+            guard let self = self else { return }
+            if openLogin {
+                self.loadLoginPage()
+            } else {
+                self.loadInitialPage()
+            }
         }
     }
 
@@ -577,7 +556,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         let state = SettingsState(
             displayMode: displayMode,
             appearanceMode: appearanceMode,
-            chatTheme: chatTheme,
             lightModeEnabled: lightModeEnabled,
             visibleTurns: visibleTurns,
             keepConnectionEnabled: keepConnectionEnabled,
@@ -600,12 +578,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                 guard let self = self else { return }
                 self.appearanceMode = mode
                 self.applyAppearance()
-                self.refreshPageSettings()
-            },
-            onChatThemeChanged: { [weak self] theme in
-                guard let self = self else { return }
-                self.chatTheme = theme
-                self.refreshPageSettings()
+                self.applyAppearanceToPageAndReload()
             },
             onLightModeChanged: { [weak self] enabled, turns in
                 guard let self = self else { return }
@@ -665,6 +638,24 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         view.backgroundColor = .systemBackground
     }
 
+    private func applyAppearanceToPageAndReload() {
+        installUserScripts()
+        let script: String
+        switch appearanceMode {
+        case .dark:
+            script = "try{localStorage.setItem('theme','dark');}catch(e){}"
+                + "document.documentElement.classList.add('dark');"
+        case .light:
+            script = "try{localStorage.setItem('theme','light');}catch(e){}"
+                + "document.documentElement.classList.remove('dark');"
+        case .system:
+            script = "try{localStorage.removeItem('theme');}catch(e){}"
+        }
+        webView.evaluateJavaScript(script) { [weak self] _, _ in
+            self?.webView.reload()
+        }
+    }
+
     // MARK: - Account actions
 
     private func switchAccount(to accountID: String) {
@@ -685,7 +676,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         savePageState()
         accounts = accounts + [profile]
         currentAccountID = profile.id
-        recreateWebViewForCurrentAccount(saveState: false)
+        recreateWebViewForCurrentAccount(saveState: false, openLogin: true)
     }
 
     private func deleteAccount(_ accountID: String) {
@@ -695,6 +686,11 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         accounts = accounts.filter { $0.id != accountID }
         UserDefaults.standard.removeObject(
             forKey: DefaultsKey.sessionCookie + "." + accountID)
+        for baseKey in [DefaultsKey.lastURL, DefaultsKey.draftText,
+                        DefaultsKey.draftURL, DefaultsKey.scrollY,
+                        DefaultsKey.scrollURL] {
+            UserDefaults.standard.removeObject(forKey: baseKey + "." + accountID)
+        }
         fallbackStores.removeValue(forKey: accountID)
         if #available(iOS 17.0, *), let uuid = UUID(uuidString: accountID) {
             WKWebsiteDataStore.remove(forIdentifier: uuid) { _ in }
@@ -740,10 +736,17 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             WKWebsiteDataTypeOfflineWebApplicationCache,
             WKWebsiteDataTypeServiceWorkerRegistrations
         ]
-        webView.configuration.websiteDataStore.removeData(
-            ofTypes: types,
-            modifiedSince: .distantPast
-        ) { [weak self] in
+        let group = DispatchGroup()
+        for account in accounts {
+            group.enter()
+            dataStore(for: account).removeData(
+                ofTypes: types,
+                modifiedSince: .distantPast
+            ) {
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { [weak self] in
             self?.webView.reload()
             self?.cacheSizeText(completion: completion)
         }
@@ -770,7 +773,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         let dict: [String: Any] = [
             "mode": displayMode.rawValue,
             "appearance": appearanceMode.rawValue,
-            "themeBackground": chatTheme.backgroundCSS,
             "light": lightModeEnabled,
             "visibleTurns": visibleTurns,
             "fontScale": fontScale
@@ -965,8 +967,24 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
               + 'background:rgba(128,128,128,.14);color:inherit;'
               + 'font:500 14px -apple-system,system-ui,sans-serif;'
               + '-webkit-appearance:none;appearance:none;}';
-            if (settings.themeBackground) {
-              css += 'body,main{background:' + settings.themeBackground + '!important;}';
+            if (isDark()) {
+              // Standard large-app dark palette: warm dark grey surfaces
+              // instead of pure black, soft white text. ChatGPT's own
+              // design tokens are remapped so bubbles, composer and
+              // panels stay consistent.
+              css += ''
+                + 'html.dark{--main-surface-primary:#212121;'
+                + '--main-surface-secondary:#2f2f2f;'
+                + '--main-surface-tertiary:#424242;'
+                + '--sidebar-surface-primary:#171717;'
+                + '--text-primary:#ececec;--text-secondary:#b4b4b4;'
+                + '--text-tertiary:#9b9b9b;'
+                + '--border-light:rgba(255,255,255,.1);'
+                + '--border-medium:rgba(255,255,255,.15);'
+                + '--message-surface:#2f2f2f;}'
+                + 'html.dark body,html.dark main{'
+                + 'background:#212121!important;color:#ececec;}'
+                + 'html.dark form{background:#2f2f2f!important;}';
             }
             if (settings.light) {
               // Backdrop blur is the most expensive paint effect on a
@@ -986,15 +1004,16 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             }
           }
 
+          function isDark() {
+            if (settings.appearance === 'dark') { return true; }
+            if (settings.appearance === 'light') { return false; }
+            try {
+              return window.matchMedia('(prefers-color-scheme: dark)').matches;
+            } catch (e) { return false; }
+          }
+
           function applyAppearance() {
-            var dark = false;
-            if (settings.appearance === 'dark') { dark = true; }
-            else if (settings.appearance === 'light') { dark = false; }
-            else {
-              try {
-                dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-              } catch (e) {}
-            }
+            var dark = isDark();
             document.documentElement.classList.toggle('dark', dark);
             document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
             try {
@@ -1219,8 +1238,8 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             if (applying || !document.body) { return; }
             applying = true;
             try {
-              applyLayout();
               applyAppearance();
+              applyLayout();
               centerDot();
               applyLightMode();
               bindVoiceButton();
@@ -1438,6 +1457,13 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         webView.load(URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad))
     }
 
+    /// A new account starts on ChatGPT's own login page inside its
+    /// isolated profile, like signing in on a separate browser.
+    private func loadLoginPage() {
+        guard let url = URL(string: "https://chatgpt.com/auth/login") else { return }
+        webView.load(URLRequest(url: url))
+    }
+
     private func restoreSavedStateIfNeeded() {
         guard !didRestoreSavedState, let currentURL = webView.url?.absoluteString else {
             return
@@ -1446,11 +1472,22 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         let defaults = UserDefaults.standard
         var draft = ""
         var scrollY = 0.0
-        if defaults.string(forKey: DefaultsKey.draftURL) == currentURL {
-            draft = defaults.string(forKey: DefaultsKey.draftText) ?? ""
+        let draftPage = defaults.string(forKey: draftURLKey)
+            ?? (currentAccount.isDefault
+                ? defaults.string(forKey: DefaultsKey.draftURL) : nil)
+        if draftPage == currentURL {
+            draft = defaults.string(forKey: draftTextKey)
+                ?? (currentAccount.isDefault
+                    ? defaults.string(forKey: DefaultsKey.draftText) ?? "" : "")
         }
-        if defaults.string(forKey: DefaultsKey.scrollURL) == currentURL {
-            scrollY = defaults.double(forKey: DefaultsKey.scrollY)
+        let scrollPage = defaults.string(forKey: scrollURLKey)
+            ?? (currentAccount.isDefault
+                ? defaults.string(forKey: DefaultsKey.scrollURL) : nil)
+        if scrollPage == currentURL {
+            scrollY = defaults.object(forKey: scrollYKey) != nil
+                ? defaults.double(forKey: scrollYKey)
+                : (currentAccount.isDefault
+                    ? defaults.double(forKey: DefaultsKey.scrollY) : 0)
         }
         guard !draft.isEmpty || scrollY > 0 else { return }
         let draftJSON = (try? JSONSerialization.data(withJSONObject: [draft]))
@@ -1473,13 +1510,13 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         let defaults = UserDefaults.standard
         switch type {
         case "draft":
-            defaults.set(dict["text"] as? String ?? "", forKey: DefaultsKey.draftText)
-            defaults.set(dict["url"] as? String, forKey: DefaultsKey.draftURL)
+            defaults.set(dict["text"] as? String ?? "", forKey: draftTextKey)
+            defaults.set(dict["url"] as? String, forKey: draftURLKey)
         case "scroll":
             if let y = dict["y"] as? Double {
-                defaults.set(y, forKey: DefaultsKey.scrollY)
+                defaults.set(y, forKey: scrollYKey)
             }
-            defaults.set(dict["url"] as? String, forKey: DefaultsKey.scrollURL)
+            defaults.set(dict["url"] as? String, forKey: scrollURLKey)
             if let url = dict["url"] as? String {
                 defaults.set(url, forKey: lastURLKey)
                 defaults.set(url, forKey: DefaultsKey.lastURL)

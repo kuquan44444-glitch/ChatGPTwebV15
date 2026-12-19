@@ -3,7 +3,6 @@ import UIKit
 struct SettingsState {
     var displayMode: DisplayMode
     var appearanceMode: AppearanceMode
-    var chatTheme: ChatTheme
     var lightModeEnabled: Bool
     var visibleTurns: Int
     var keepConnectionEnabled: Bool
@@ -17,7 +16,6 @@ struct SettingsState {
 struct SettingsCallbacks {
     var onDisplayModeChanged: (DisplayMode) -> Void
     var onAppearanceChanged: (AppearanceMode) -> Void
-    var onChatThemeChanged: (ChatTheme) -> Void
     var onLightModeChanged: (Bool, Int) -> Void
     var onKeepConnectionChanged: (Bool) -> Void
     var onFontScaleChanged: (Double) -> Void
@@ -44,7 +42,6 @@ final class SettingsViewController: UIViewController {
     private let accountStack = UIStackView()
     private let appearanceControl = UISegmentedControl(
         items: AppearanceMode.allCases.map { $0.title })
-    private let themeStack = UIStackView()
     private let fontSlider = UISlider()
     private let fontValueLabel = UILabel()
     private let lightSwitch = UISwitch()
@@ -123,7 +120,7 @@ final class SettingsViewController: UIViewController {
         stack.addArrangedSubview(sectionLabel("Tài khoản"))
         stack.addArrangedSubview(noteLabel(
             state.multiAccountPersistent
-                ? "Mỗi tài khoản là một trình duyệt riêng: chuyển tài khoản không làm tài khoản cũ bị đăng xuất."
+                ? "Mỗi tài khoản là một hồ sơ trình duyệt riêng: phiên đăng nhập, cookie và cache tách hẳn như một máy khác. Thêm tài khoản sẽ mở thẳng trang đăng nhập ChatGPT trong hồ sơ mới, tài khoản cũ vẫn giữ nguyên."
                 : "Mỗi tài khoản là một trình duyệt riêng. Trên iOS dưới 17, tài khoản phụ có thể phải đăng nhập lại sau khi app bị đóng hẳn."
         ))
         accountStack.axis = .vertical
@@ -142,12 +139,6 @@ final class SettingsViewController: UIViewController {
         appearanceControl.addTarget(
             self, action: #selector(appearanceChanged), for: .valueChanged)
         stack.addArrangedSubview(appearanceControl)
-
-        stack.addArrangedSubview(sectionLabel("Nền khung chat"))
-        themeStack.axis = .vertical
-        themeStack.spacing = 8
-        stack.addArrangedSubview(themeStack)
-        rebuildThemeRows()
 
         let fontRow = UIStackView()
         fontRow.axis = .horizontal
@@ -294,41 +285,6 @@ final class SettingsViewController: UIViewController {
         }
     }
 
-    private func rebuildThemeRows() {
-        for view in themeStack.arrangedSubviews {
-            themeStack.removeArrangedSubview(view)
-            view.removeFromSuperview()
-        }
-        for (index, theme) in ChatTheme.allCases.enumerated() {
-            var config = UIButton.Configuration.gray()
-            config.title = theme.title
-            config.image = circleImage(color: theme.swatchColor)
-            config.imagePlacement = .leading
-            config.imagePadding = 10
-            config.contentInsets = NSDirectionalEdgeInsets(
-                top: 10, leading: 14, bottom: 10, trailing: 14)
-            if theme == state.chatTheme {
-                config.subtitle = "Đang chọn"
-            }
-            let button = UIButton(configuration: config)
-            button.contentHorizontalAlignment = .leading
-            button.tag = index
-            button.addTarget(self, action: #selector(themeTapped(_:)), for: .touchUpInside)
-            themeStack.addArrangedSubview(button)
-        }
-    }
-
-    private func circleImage(color: UIColor) -> UIImage {
-        let size = CGSize(width: 22, height: 22)
-        return UIGraphicsImageRenderer(size: size).image { context in
-            color.setFill()
-            context.cgContext.fillEllipse(in: CGRect(origin: .zero, size: size))
-            UIColor.separator.setStroke()
-            context.cgContext.strokeEllipse(
-                in: CGRect(x: 0.5, y: 0.5, width: size.width - 1, height: size.height - 1))
-        }
-    }
-
     private func sectionLabel(_ text: String) -> UILabel {
         let label = UILabel()
         label.font = .preferredFont(forTextStyle: .headline)
@@ -410,14 +366,6 @@ final class SettingsViewController: UIViewController {
         callbacks.onAppearanceChanged(mode)
     }
 
-    @objc private func themeTapped(_ sender: UIButton) {
-        guard ChatTheme.allCases.indices.contains(sender.tag) else { return }
-        let theme = ChatTheme.allCases[sender.tag]
-        state.chatTheme = theme
-        rebuildThemeRows()
-        callbacks.onChatThemeChanged(theme)
-    }
-
     private func updateFontLabel() {
         fontValueLabel.text = "\(Int((Double(fontSlider.value) * 100).rounded()))%"
     }
@@ -452,7 +400,7 @@ final class SettingsViewController: UIViewController {
     @objc private func addAccountTapped() {
         let alert = UIAlertController(
             title: "Thêm tài khoản",
-            message: "Đặt tên để phân biệt. App sẽ mở một trình duyệt riêng để anh đăng nhập tài khoản mới, tài khoản cũ vẫn giữ nguyên.",
+            message: "Đặt tên để phân biệt. App sẽ mở trang đăng nhập ChatGPT trong một hồ sơ riêng, phiên và cache tách hẳn với tài khoản cũ.",
             preferredStyle: .alert
         )
         alert.addTextField { field in

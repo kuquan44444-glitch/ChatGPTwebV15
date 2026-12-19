@@ -1130,7 +1130,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                       ? 'iframe{mix-blend-mode:screen;filter:none;}'
                       : 'iframe{mix-blend-mode:multiply;'
                         + 'filter:invert(1);}');
-                }
                   if (style.textContent !== css) {
                     style.textContent = css;
                   }

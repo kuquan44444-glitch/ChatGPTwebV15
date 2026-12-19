@@ -1120,9 +1120,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                     + (dark
                       ? 'iframe{mix-blend-mode:screen;}'
                       : 'iframe{mix-blend-mode:normal;}');
-                  if (location.pathname.indexOf('orbit-renderer') !== -1) {
-                    css += 'html,body{background:transparent!important;}';
-                  }
+                }
                   if (style.textContent !== css) {
                     style.textContent = css;
                   }
@@ -1134,6 +1132,52 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             }
             window.__cgptApplyAppearance = apply;
             apply();
+            // Watchdog around the locked Dot script: after the
+            // activity panel closes, ChatGPT can swap the pill for a
+            // wide status container and leave the avatar at the edge.
+            // Re-centre the orbit avatar and cap the wide pill.
+            if (!window.__cgptDotWatchdog &&
+                location.pathname.indexOf('/dots/') !== -1) {
+              window.__cgptDotWatchdog = true;
+              setInterval(function () {
+                try {
+                  var frames = document.querySelectorAll('iframe');
+                  Array.prototype.forEach.call(frames, function (f) {
+                    if ((f.src || '').indexOf('orbit-renderer') === -1) {
+                      return;
+                    }
+                    var r = f.getBoundingClientRect();
+                    var cx = r.left + r.width / 2;
+                    if (Math.abs(cx - window.innerWidth / 2) > 12 &&
+                        r.width > 30) {
+                      f.style.setProperty('position', 'fixed',
+                        'important');
+                      f.style.setProperty('left',
+                        'calc(50% - ' + (r.width / 2) + 'px)',
+                        'important');
+                      f.style.setProperty('top', '0', 'important');
+                      f.style.setProperty('z-index', '9999',
+                        'important');
+                    }
+                  });
+                  var divs = document.querySelectorAll('div');
+                  Array.prototype.forEach.call(divs, function (d) {
+                    var r = d.getBoundingClientRect();
+                    if (r.width > 180 && r.top > 40 && r.top < 140 &&
+                        (d.textContent || '').indexOf('Dot') !== -1 &&
+                        d.style.position === 'fixed') {
+                      d.style.setProperty('max-width', '150px',
+                        'important');
+                      d.style.setProperty('overflow', 'hidden',
+                        'important');
+                      d.style.setProperty('left',
+                        'calc(50% - 75px)', 'important');
+                      d.style.setProperty('top', '54px', 'important');
+                    }
+                  });
+                } catch (e) {}
+              }, 1000);
+            }
             if (!window.__cgptAppearanceWatching && document.body) {
               window.__cgptAppearanceWatching = true;
               var timer = null;

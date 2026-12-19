@@ -50,6 +50,8 @@ final class SettingsViewController: UIViewController {
     private let cacheSizeLabel = UILabel()
     private let tokenField = UITextField()
     private let tokenStatusLabel = UILabel()
+    private var toastView: UIVisualEffectView?
+    private var toastTimer: Timer?
 
     private let turnOptions = [12, 20, 40]
 
@@ -67,7 +69,9 @@ final class SettingsViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Cài đặt"
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = .systemGroupedBackground
+        navigationController?.navigationBar.prefersLargeTitles = true
+        navigationItem.largeTitleDisplayMode = .always
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             title: "Xong",
             style: .done,
@@ -87,7 +91,7 @@ final class SettingsViewController: UIViewController {
 
         let stack = UIStackView()
         stack.axis = .vertical
-        stack.spacing = 14
+        stack.spacing = 16
         stack.translatesAutoresizingMaskIntoConstraints = false
         scrollView.addSubview(stack)
 
@@ -104,7 +108,7 @@ final class SettingsViewController: UIViewController {
         ])
 
         // Display mode
-        stack.addArrangedSubview(sectionLabel("Chế độ hiển thị"))
+        stack.addArrangedSubview(sectionHeader("Chế độ hiển thị", icon: "rectangle.on.rectangle", color: .systemBlue))
         modeControl.selectedSegmentIndex =
             DisplayMode.allCases.firstIndex(of: state.displayMode) ?? 0
         modeDetailLabel.text = state.displayMode.detail
@@ -117,7 +121,7 @@ final class SettingsViewController: UIViewController {
         stack.addArrangedSubview(modeDetailLabel)
 
         // Accounts
-        stack.addArrangedSubview(sectionLabel("Tài khoản"))
+        stack.addArrangedSubview(sectionHeader("Tài khoản", icon: "person.crop.circle.fill", color: .systemIndigo))
         stack.addArrangedSubview(noteLabel(
             state.multiAccountPersistent
                 ? "Mỗi tài khoản là một hồ sơ trình duyệt riêng: phiên đăng nhập, cookie và cache tách hẳn như một máy khác. Thêm tài khoản sẽ mở thẳng trang đăng nhập ChatGPT trong hồ sơ mới, tài khoản cũ vẫn giữ nguyên."
@@ -132,7 +136,7 @@ final class SettingsViewController: UIViewController {
         )
 
         // Appearance
-        stack.addArrangedSubview(sectionLabel("Giao diện"))
+        stack.addArrangedSubview(sectionHeader("Giao diện", icon: "paintpalette.fill", color: .systemPurple))
         appearanceControl.selectedSegmentIndex =
             AppearanceMode.allCases.firstIndex(of: state.appearanceMode) ?? 0
         styleSegmented(appearanceControl)
@@ -160,7 +164,7 @@ final class SettingsViewController: UIViewController {
         stack.addArrangedSubview(fontRow)
 
         // Performance
-        stack.addArrangedSubview(sectionLabel("Hiệu năng"))
+        stack.addArrangedSubview(sectionHeader("Hiệu năng", icon: "bolt.fill", color: .systemOrange))
         lightSwitch.isOn = state.lightModeEnabled
         lightSwitch.addTarget(self, action: #selector(lightChanged), for: .valueChanged)
         stack.addArrangedSubview(switchRow(
@@ -188,7 +192,7 @@ final class SettingsViewController: UIViewController {
         ))
 
         // Cache
-        stack.addArrangedSubview(sectionLabel("Bộ nhớ đệm"))
+        stack.addArrangedSubview(sectionHeader("Bộ nhớ đệm", icon: "internaldrive.fill", color: .systemTeal))
         cacheSizeLabel.font = .preferredFont(forTextStyle: .body)
         cacheSizeLabel.text = "Đang tính dung lượng…"
         stack.addArrangedSubview(cacheSizeLabel)
@@ -200,7 +204,7 @@ final class SettingsViewController: UIViewController {
         )
 
         // Token
-        stack.addArrangedSubview(sectionLabel("Đăng nhập bằng session token"))
+        stack.addArrangedSubview(sectionHeader("Đăng nhập bằng session token", icon: "key.fill", color: .systemGreen))
         tokenStatusLabel.font = .preferredFont(forTextStyle: .footnote)
         tokenStatusLabel.textColor = .secondaryLabel
         tokenStatusLabel.numberOfLines = 0
@@ -255,7 +259,7 @@ final class SettingsViewController: UIViewController {
         }
         for (index, account) in state.accounts.enumerated() {
             let isCurrent = account.id == state.currentAccountID
-            var config = UIButton.Configuration.gray()
+            var config = UIButton.Configuration.tinted()
             config.title = account.name
             config.subtitle = isCurrent ? "Đang dùng" : "Chạm để chuyển, tài khoản cũ vẫn đăng nhập"
             config.image = UIImage(systemName: isCurrent ? "checkmark.circle.fill" : "person.circle")
@@ -287,12 +291,76 @@ final class SettingsViewController: UIViewController {
         }
     }
 
-    private func sectionLabel(_ text: String) -> UILabel {
+    private func sectionHeader(_ text: String, icon: String, color: UIColor) -> UIView {
+        let iconView = UIImageView(image: UIImage(systemName: icon))
+        iconView.tintColor = .white
+        iconView.contentMode = .center
+        iconView.backgroundColor = color
+        iconView.layer.cornerRadius = 8
+        iconView.layer.cornerCurve = .continuous
+        iconView.clipsToBounds = true
+        iconView.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        iconView.heightAnchor.constraint(equalToConstant: 30).isActive = true
         let label = UILabel()
-        label.font = .preferredFont(forTextStyle: .headline)
+        label.font = .preferredFont(forTextStyle: .title3)
         label.text = text
         label.numberOfLines = 0
-        return label
+        let row = UIStackView(arrangedSubviews: [iconView, label])
+        row.axis = .horizontal
+        row.spacing = 10
+        row.alignment = .center
+        return row
+    }
+
+    /// Glass toast so every change is visibly confirmed, iOS-style.
+    private func showToast(_ message: String) {
+        toastTimer?.invalidate()
+        toastView?.removeFromSuperview()
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+        blur.layer.cornerRadius = 22
+        blur.layer.cornerCurve = .continuous
+        blur.clipsToBounds = true
+        blur.translatesAutoresizingMaskIntoConstraints = false
+        let icon = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
+        icon.tintColor = .systemGreen
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        let label = UILabel()
+        label.text = message
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        label.numberOfLines = 0
+        label.translatesAutoresizingMaskIntoConstraints = false
+        blur.contentView.addSubview(icon)
+        blur.contentView.addSubview(label)
+        view.addSubview(blur)
+        NSLayoutConstraint.activate([
+            blur.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
+            blur.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            blur.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24),
+            blur.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24),
+            icon.leadingAnchor.constraint(equalTo: blur.contentView.leadingAnchor, constant: 14),
+            icon.centerYAnchor.constraint(equalTo: blur.contentView.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 22),
+            icon.heightAnchor.constraint(equalToConstant: 22),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            label.trailingAnchor.constraint(equalTo: blur.contentView.trailingAnchor, constant: -14),
+            label.topAnchor.constraint(equalTo: blur.contentView.topAnchor, constant: 10),
+            label.bottomAnchor.constraint(equalTo: blur.contentView.bottomAnchor, constant: -10)
+        ])
+        blur.alpha = 0
+        blur.transform = CGAffineTransform(translationX: 0, y: -12)
+        UIView.animate(withDuration: 0.25) {
+            blur.alpha = 1
+            blur.transform = .identity
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        toastView = blur
+        toastTimer = Timer.scheduledTimer(withTimeInterval: 2.2, repeats: false) { [weak self] _ in
+            guard let self = self, let toast = self.toastView else { return }
+            UIView.animate(withDuration: 0.25, animations: { toast.alpha = 0 }) { _ in
+                toast.removeFromSuperview()
+                if self.toastView === toast { self.toastView = nil }
+            }
+        }
     }
 
     private func noteLabel(_ text: String) -> UILabel {
@@ -305,6 +373,7 @@ final class SettingsViewController: UIViewController {
     }
 
     private func styleSegmented(_ control: UISegmentedControl) {
+        control.backgroundColor = .tertiarySystemGroupedBackground
         control.selectedSegmentTintColor = .systemBlue
         control.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .selected)
         control.heightAnchor.constraint(equalToConstant: 44).isActive = true
@@ -336,13 +405,14 @@ final class SettingsViewController: UIViewController {
         let button = UIButton(type: .system)
         button.setTitle(title, for: .normal)
         button.titleLabel?.font = .preferredFont(forTextStyle: .headline)
-        button.layer.cornerRadius = 12
+        button.layer.cornerRadius = 16
+        button.layer.cornerCurve = .continuous
         button.heightAnchor.constraint(equalToConstant: 50).isActive = true
         if filled {
             button.backgroundColor = .systemBlue
             button.setTitleColor(.white, for: .normal)
         } else {
-            button.backgroundColor = .secondarySystemBackground
+            button.backgroundColor = .secondarySystemGroupedBackground
             button.setTitleColor(.label, for: .normal)
         }
         button.addTarget(self, action: action, for: .touchUpInside)
@@ -358,6 +428,9 @@ final class SettingsViewController: UIViewController {
         state.displayMode = mode
         modeDetailLabel.text = mode.detail
         callbacks.onDisplayModeChanged(mode)
+        showToast(mode == .pc
+            ? "Đã chuyển sang PC, trang đang tải lại"
+            : "Đã chuyển sang Mobile, trang đang tải lại")
     }
 
     @objc private func appearanceChanged() {
@@ -366,6 +439,7 @@ final class SettingsViewController: UIViewController {
         let mode = AppearanceMode.allCases[index]
         state.appearanceMode = mode
         callbacks.onAppearanceChanged(mode)
+        showToast("Đã đổi giao diện: \(mode.title), chat đang tải lại")
     }
 
     private func updateFontLabel() {
@@ -377,6 +451,7 @@ final class SettingsViewController: UIViewController {
         let scale = (Double(fontSlider.value) * 20).rounded() / 20
         state.fontScale = scale
         callbacks.onFontScaleChanged(scale)
+        showToast("Cỡ chữ \(Int((scale * 100).rounded()))%")
     }
 
     @objc private func lightChanged() {
@@ -384,11 +459,17 @@ final class SettingsViewController: UIViewController {
         state.lightModeEnabled = lightSwitch.isOn
         state.visibleTurns = turns
         callbacks.onLightModeChanged(lightSwitch.isOn, turns)
+        showToast(lightSwitch.isOn
+            ? "Chế độ nhẹ đang bật, hiện \(turns) lượt tin"
+            : "Chế độ nhẹ đã tắt")
     }
 
     @objc private func keepConnectionChanged() {
         state.keepConnectionEnabled = keepConnectionSwitch.isOn
         callbacks.onKeepConnectionChanged(keepConnectionSwitch.isOn)
+        showToast(keepConnectionSwitch.isOn
+            ? "Giữ kết nối khi chuyển app: đang bật"
+            : "Giữ kết nối khi chuyển app: đã tắt")
     }
 
     @objc private func accountTapped(_ sender: UIButton) {
@@ -432,6 +513,7 @@ final class SettingsViewController: UIViewController {
             self.callbacks.onDeleteAccount(account.id)
             self.state.accounts.removeAll { $0.id == account.id }
             self.rebuildAccountRows()
+            self.showToast("Đã xoá \(account.name)")
         })
         present(alert, animated: true)
     }
@@ -454,6 +536,7 @@ final class SettingsViewController: UIViewController {
             self.cacheSizeLabel.text = "Đang xoá cache…"
             self.callbacks.onClearCache { [weak self] text in
                 self?.cacheSizeLabel.text = "Dung lượng hiện tại: \(text)"
+                self?.showToast("Đã xoá cache, đăng nhập vẫn giữ nguyên")
             }
         })
         present(alert, animated: true)

@@ -1089,6 +1089,12 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
               var text = (parent.textContent || '').trim();
               if (rect.width > maxWidth || rect.height > maxHeight ||
                   rect.top < -10 || text.length > 220) { break; }
+              // Stop before an ancestor that also holds other header
+              // controls (call, customise, more): centring that box
+              // would drag those buttons into the middle too.
+              var controls = parent.querySelectorAll(
+                'button, a, [role="button"], svg, img').length;
+              if (controls > 3) { break; }
               if (rect.width >= best.getBoundingClientRect().width) {
                 best = parent;
               }
@@ -1208,7 +1214,47 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             }
           }
 
+          function uncenterElement(el) {
+            if (!el || el.dataset.cgptCentered !== '1') { return; }
+            ['position', 'left', 'top', 'margin-left', 'margin-right',
+             'transform', 'z-index'].forEach(function (prop) {
+              el.style.removeProperty(prop);
+            });
+            delete el.dataset.cgptCentered;
+            delete el.dataset.cgptTop;
+            delete el.dataset.cgptCorrection;
+          }
+
+          function overlayPanelOpen() {
+            var panels = document.querySelectorAll(
+              '[role="dialog"], aside, [class*="panel" i], [class*="drawer" i]');
+            var open = false;
+            Array.prototype.forEach.call(panels, function (el) {
+              if (open) { return; }
+              var rect = el.getBoundingClientRect();
+              if (rect.width < 200 || rect.height < 200) { return; }
+              var text = el.textContent || '';
+              if (text.indexOf('Hoạt động') !== -1 &&
+                  (text.indexOf('Tùy chỉnh') !== -1 ||
+                   text.indexOf('Tệp') !== -1)) {
+                open = true;
+              }
+            });
+            return open;
+          }
+
           function centerDot() {
+            // While the activity/files panel is open, Dot must return
+            // to its natural place behind the panel instead of floating
+            // centred on top of it.
+            if (overlayPanelOpen()) {
+              uncenterElement(cachedDotPill);
+              uncenterElement(cachedDotAvatar);
+              cachedDotPill = null;
+              cachedDotAvatar = null;
+              lastDotSearch = 0;
+              return;
+            }
             var pill = findDotPill();
             if (!pill) { return; }
             centerElement(pill);

@@ -69,6 +69,10 @@ check("cgptCentered" in view_controller and "dotContainer" in view_controller,
       "Dot pill container is pinned to the measured centre")
 check("childElementCount" in view_controller,
       "Dot label search covers leaf span/div elements")
+check("overlayPanelOpen" in view_controller and "uncenterElement" in view_controller,
+      "Dot uncentres while the activity panel is open")
+check("showToast" in settings and "sectionHeader" in settings,
+      "Settings confirms every change with a toast")
 check('max-w-"]{max-width' not in view_controller,
       "no broad max-width override that shifts the Dot header")
 check("WKWebsiteDataStore(forIdentifier:" in view_controller,
@@ -137,7 +141,7 @@ except Exception as error:  # noqa: BLE001 - report and fail the build
 
 with open(APP_DIR / "Info.plist", "rb") as handle:
     info = plistlib.load(handle)
-check(info.get("CFBundleShortVersionString") == "1.5", "Info.plist version is 1.5")
+check(info.get("CFBundleShortVersionString") == "1.6", "Info.plist version is 1.6")
 check("UILaunchStoryboardName" not in info,
       "Info.plist does not reference a missing launch storyboard")
 check("UILaunchScreen" in info, "Info.plist declares a generated launch screen")

@@ -1116,10 +1116,20 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                   document.head.appendChild(style);
                 }
                 if (style) {
-                  var css = 'iframe{background:transparent!important;}'
+                  // Absolute black-square removal: the orbit canvas
+                  // is opaque black around a white cloud. Screen
+                  // blending makes black transparent on dark;
+                  // invert + multiply makes the frame transparent
+                  // on light. A soft ellipse mask trims corners.
+                  var css = 'iframe{background:transparent!important;'
+                    + '-webkit-mask-image:radial-gradient(ellipse 62% 58% '
+                    + 'at 50% 46%,black 62%,transparent 78%);'
+                    + 'mask-image:radial-gradient(ellipse 62% 58% '
+                    + 'at 50% 46%,black 62%,transparent 78%);}'
                     + (dark
-                      ? 'iframe{mix-blend-mode:screen;}'
-                      : 'iframe{mix-blend-mode:normal;}');
+                      ? 'iframe{mix-blend-mode:screen;filter:none;}'
+                      : 'iframe{mix-blend-mode:multiply;'
+                        + 'filter:invert(1);}');
                 }
                   if (style.textContent !== css) {
                     style.textContent = css;

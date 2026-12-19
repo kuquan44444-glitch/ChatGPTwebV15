@@ -1080,7 +1080,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
           // horizontal centre with fixed positioning, then verify the
           // measured centre and correct any remaining offset. The chat
           // column itself is untouched.
-          function dotContainer(el, maxWidth, maxHeight) {
+          function dotContainer(el, maxWidth, maxHeight, maxControls) {
             var best = el;
             var parent = el.parentElement;
             var depth = 0;
@@ -1094,7 +1094,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
               // would drag those buttons into the middle too.
               var controls = parent.querySelectorAll(
                 'button, a, [role="button"], svg, img').length;
-              if (controls > 3) { break; }
+              if (controls > maxControls) { break; }
               if (rect.width >= best.getBoundingClientRect().width) {
                 best = parent;
               }
@@ -1130,7 +1130,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
               if (area < bestArea) { bestArea = area; best = el; }
             });
             if (best) {
-              best = dotContainer(best, window.innerWidth * 0.82, 130);
+              best = dotContainer(best, window.innerWidth * 0.82, 130, 2);
             }
             cachedDotPill = best;
             return best;
@@ -1154,13 +1154,13 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                   rect.height < 24 || rect.height > 170) { return; }
               if (rect.top > 240 || rect.bottom < pillRect.top - 140) { return; }
               var centerX = rect.left + rect.width / 2;
-              if (Math.abs(centerX - pillCenterX) > 150) { return; }
+              if (Math.abs(centerX - pillCenterX) > 300) { return; }
               var score = Math.abs(centerX - pillCenterX) * 2 +
                 Math.abs(pillRect.top - rect.bottom);
               if (score < bestScore) { bestScore = score; best = el; }
             });
             if (best) {
-              best = dotContainer(best, 190, 190);
+              best = dotContainer(best, 190, 190, 1);
             }
             cachedDotAvatar = best;
             return best;
@@ -1171,7 +1171,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             var rect = el.getBoundingClientRect();
             var centerX = rect.left + rect.width / 2;
             var offset = window.innerWidth / 2 - centerX;
-            if (el.dataset.cgptCentered === '1' && Math.abs(offset) < 3) {
+            if (el.dataset.cgptCentered === '1' && Math.abs(offset) < 6) {
               return;
             }
             if (el.dataset.cgptCentered !== '1') {
@@ -1250,9 +1250,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             if (overlayPanelOpen()) {
               uncenterElement(cachedDotPill);
               uncenterElement(cachedDotAvatar);
-              cachedDotPill = null;
-              cachedDotAvatar = null;
-              lastDotSearch = 0;
               return;
             }
             var pill = findDotPill();

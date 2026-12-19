@@ -71,6 +71,8 @@ check("childElementCount" in view_controller,
       "Dot label search covers leaf span/div elements")
 check("overlayPanelOpen" in view_controller and "uncenterElement" in view_controller,
       "Dot uncentres while the activity panel is open")
+check("maxControls" in view_controller,
+      "Dot containers never include neighbouring header buttons")
 check("showToast" in settings and "sectionHeader" in settings,
       "Settings confirms every change with a toast")
 check('max-w-"]{max-width' not in view_controller,
@@ -141,7 +143,7 @@ except Exception as error:  # noqa: BLE001 - report and fail the build
 
 with open(APP_DIR / "Info.plist", "rb") as handle:
     info = plistlib.load(handle)
-check(info.get("CFBundleShortVersionString") == "16.0", "Info.plist version is 16.0 (v16)")
+check(info.get("CFBundleShortVersionString") == "17.0", "Info.plist version is 17.0 (v17)")
 check("UILaunchStoryboardName" not in info,
       "Info.plist does not reference a missing launch storyboard")
 check("UILaunchScreen" in info, "Info.plist declares a generated launch screen")
